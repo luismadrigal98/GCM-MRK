@@ -1,0 +1,102 @@
+%% Supporting information for the GCM manuscript: the likelihood derivation.
+%% Compile: pdflatex gcmrk_s1_appendix (twice)
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage[hidelinks]{hyperref}
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\begin{document}
+
+\section*{S1 Appendix. Derivation of the correlation objective from the one-factor block model}
+
+Supporting information for ``Genetic Clustering by Metric: metric-guided
+clustering by genetic algorithm for correlation-defined modules'', by Luis Javier
+Madrigal-Roca and John K. Kelly.
+
+\emph{Notation, repeated from the main text.} $\mathbf{R}$ is the Pearson
+correlation matrix between genes, $d$ the number of samples and $n_s$ the size of
+module $s$. The within-module sum of absolute correlations is
+\begin{equation}
+\label{eq:cs}
+C_s = \sum_{i\in s}\sum_{j\in s} \lvert R_{ij}\rvert \in [\,n_s,\,n_s^{2}\,],
+\end{equation}
+the constrained objective is
+\begin{equation}
+\label{eq:loglik}
+\mathcal{L}(\boldsymbol{\ell}) = \frac{1}{2}\sum_{s\,:\,n_s>1}
+\left[\, \log\!\frac{n_s}{C_s}
+   + (n_s-1)\,\log\!\frac{n_s^{2}-n_s}{\,n_s^{2}-C_s\,} \,\right],
+\end{equation}
+its information criteria are
+\begin{equation}
+\label{eq:loglikic}
+\mathrm{BIC} = -2 d\,\mathcal{L} + K\log d,
+\qquad
+\mathrm{AIC} = -2 d\,\mathcal{L} + 2K,
+\end{equation}
+and the factor block model for a module $m$ of $n_m$ genes is
+\begin{equation}
+\label{eq:factorblock}
+\mathbf{R}_m = \boldsymbol{\Lambda}_m\boldsymbol{\Lambda}_m^{\!\top} + \sigma_m^2\mathbf{I},
+\qquad \boldsymbol{\Lambda}_m \in \mathbb{R}^{n_m \times q},
+\end{equation}
+with profile log-likelihood $\mathcal{L}^{\text{factor}}$ (main text).
+
+\emph{Model.} Each of the $d$ samples (columns of $\mathbf{X}$) is an
+independent draw $\mathbf{x}\sim N(\mathbf{0},\Sigma)$ over the $n$
+row-standardized genes, with $\Sigma$ block-diagonal by the partition. Within a
+module $s$ of size $n_s$, the equal-magnitude one-factor structure
+$x_g=\sigma_g f_s+\varepsilon_g$, $\sigma_g\in\{\pm\lambda_s\}$, induces a
+correlation matrix that, after absorbing the loading signs by a diagonal
+$\pm1$ similarity (which changes neither eigenvalues nor determinant), is the
+equicorrelation (compound-symmetry) matrix
+$\Sigma_{\mathrm{CS}}(\rho_s)=(1-\rho_s)I+\rho_s\,\mathbf{1}\mathbf{1}^{\!\top}$
+with $\rho_s=\lambda_s^2$. Its eigenvalues are $1+(n_s-1)\rho_s$ once and
+$1-\rho_s$ with multiplicity $n_s-1$, so
+$\log\det\Sigma_{\mathrm{CS}}(\rho_s)=\log[1+(n_s-1)\rho_s]+(n_s-1)\log(1-\rho_s)$.
+
+\emph{Profile likelihood.} For $d$ i.i.d. samples with sample correlation
+$\mathbf{S}_s$ the per-module Gaussian log-likelihood is
+$\ell_s(\rho)=-\tfrac{d}{2}\big[\log\det\Sigma_{\mathrm{CS}}(\rho)+\operatorname{tr}(\Sigma_{\mathrm{CS}}(\rho)^{-1}\mathbf{S}_s)+n_s\log 2\pi\big]$.
+Writing $P=\mathbf{u}^{\!\top}\mathbf{S}_s\mathbf{u}$ for the variance along the
+aligned direction $\mathbf{u}=\mathbf{s}/\sqrt{n_s}$ (sign vector $\mathbf{s}$),
+the two distinct eigenvalues of $\Sigma_{\mathrm{CS}}$ are matched at their ML
+values $\widehat{1+(n_s-1)\rho}=P$ and $\widehat{1-\rho}=(n_s-P)/(n_s-1)$,
+giving $\hat\rho_s=(P-1)/(n_s-1)$. With sign alignment
+$P=1+(n_s-1)\bar r_s$ where $\bar r_s$ is the mean off-diagonal $\lvert R\rvert$,
+hence $\hat\rho_s=\bar r_s=(C_s-n_s)/(n_s^2-n_s)$ (Eq~\eqref{eq:cs}). At the ML
+estimate the trace term collapses, $\operatorname{tr}(\Sigma_{\mathrm{CS}}(\hat\rho_s)^{-1}\mathbf{S}_s)=n_s$,
+so
+$\ell_s=-\tfrac{d}{2}\log\det\Sigma_{\mathrm{CS}}(\hat\rho_s)-\tfrac{d}{2}n_s(1+\log 2\pi)$.
+
+\emph{Objective.} Summing over modules, the second term is
+$-\tfrac{d}{2}(1+\log 2\pi)\sum_s n_s$, a constant (total genes fixed). The
+partition-dependent part is
+$-\tfrac{d}{2}\sum_s\log\det\Sigma_{\mathrm{CS}}(\hat\rho_s)=d\,\mathcal{L}(\boldsymbol{\ell})$,
+which is exactly $d$ times Eq~\eqref{eq:loglik} after substituting
+$\hat\rho_s=(C_s-n_s)/(n_s^2-n_s)$ into the eigenvalue expression. The constrained
+objective is therefore the maximum log-likelihood of the model up to an additive
+constant and the factor $d$, and the per-module summand diverges to $+\infty$ as
+$C_s\to n_s^2$ ($\rho_s\to1$, a perfectly correlated module); we cap this at a
+large finite value to keep the optimizer well-behaved.
+
+\emph{Model selection.} The $K$-module model has $K$ free coherence parameters
+over $d$ samples, giving $\mathrm{BIC}=-2d\mathcal{L}+K\log d$ and
+$\mathrm{AIC}=-2d\mathcal{L}+2K$ (Eq~\eqref{eq:loglikic}). Because the likelihood
+carries the factor $d$ and the penalty does not, the criteria license more
+modules as the number of samples grows, as required.
+
+\emph{Rank selection for the factor block model.} The factor model of
+Eq~\eqref{eq:factorblock} has $p_m = n_m q - q(q-1)/2 + 1$ free parameters per
+module, so $\mathrm{BIC}=-2d\mathcal{L}^{\text{factor}}+\log(d)\sum_m p_m$ and
+$\mathrm{AIC}=-2d\mathcal{L}^{\text{factor}}+2\sum_m p_m$. Because the parameter
+count depends on $q$, these are comparable across ranks and can be used to select
+$q$. Evaluated at the planted partition, BIC recovers the generating rank on every
+process we tested ($q=1$ for one-factor and hub designs, $q=3$ for the
+three-factor design), whereas AIC selects one rank too many on the three-factor
+design; we therefore recommend BIC. In practice the rank is selected by running
+the optimizer once per candidate rank and keeping the lowest-BIC fit, which
+attained the same recovery as the best rank chosen with knowledge of the truth on
+every process.
+
+\end{document}

@@ -269,7 +269,7 @@ def fig_perf_vs_noise(sweep):
         ax.fill_between(nls, mean - sd, mean + sd, color=c, alpha=0.15)
     ax.set_xlabel("noise level $\\sigma$")
     ax.set_ylabel("adjusted Rand index")
-    ax.legend(frameon=False, fontsize=7)
+    ax.legend(frameon=False, fontsize=8)
     fig.tight_layout(); fig.savefig(FIGURES / "perf_vs_noise.pdf"); plt.close(fig)
 
 

@@ -25,12 +25,22 @@ from math import isfinite as _isfinite, log as _log
 from typing import Callable, Dict
 
 import numpy as np
+from scipy.cluster.hierarchy import fcluster, linkage
 from scipy.spatial.distance import cdist, pdist, squareform
 
 __all__ = [
     "log_likelihood_correlation",
     "loglik_bic",
     "loglik_aic",
+    "estimate_background_correlation",
+    "loglik_bg",
+    "loglik_bg_exact",
+    "loglik_bg_bic",
+    "loglik_bg_aic",
+    "bg_r0_spec",
+    "BG_METRICS",
+    "cohesion",
+    "coverage",
     "factor_loglik",
     "factor_bic",
     "factor_aic",
@@ -94,8 +104,7 @@ def log_likelihood_correlation(cor: np.ndarray, labels) -> float:
     is the (n, n) sample-by-sample correlation matrix; ``labels`` assigns each
     sample to a cluster.  Higher is better.
 
-    Unassigned elements (label ``0``) form their own singleton-like group and
-    contribute little, so they are simply included as one of the unique labels.
+    Unassigned elements (label ``0``) are excluded and contribute zero.
     """
     cor = np.asarray(cor, dtype=float)
     labels = _as_labels(labels)
@@ -105,7 +114,7 @@ def log_likelihood_correlation(cor: np.ndarray, labels) -> float:
         raise ValueError("cor and labels must have compatible shapes")
 
     log_likelihood = 0.0
-    for s in np.unique(labels):
+    for s in np.unique(labels[_assigned_mask(labels)]):
         idx = np.where(labels == s)[0]
         ns = int(idx.size)
         if ns <= 1:
@@ -209,6 +218,268 @@ def loglik_aic(cor: np.ndarray, labels, n_samples: int) -> float:
     """
     return _penalized_correlation_loglik(cor, labels, n_samples,
                                          penalty_per_cluster=2.0)
+
+
+# --------------------------------------------------------------------------- #
+# Background-aware correlation likelihoods & cohesion-vs-coverage metrics
+# --------------------------------------------------------------------------- #
+_R0_METHODS = ("q25", "median", "q50", "q75", "mean", "rms", "trim70", "trim50", "offblock")
+
+
+def _resolve_r0(cor: np.ndarray, r0) -> float:
+    if isinstance(r0, (int, float, np.floating, np.integer)):
+        val = float(r0)
+        if not (0.0 <= val < 1.0):
+            raise ValueError(f"r0 must lie in [0, 1), got {val}")
+        return min(val, 0.999)
+    return estimate_background_correlation(cor, method=str(r0))
+
+
+def estimate_background_correlation(cor: np.ndarray, method: str = "q25") -> float:
+    """Estimate the label-free background off-diagonal correlation ``r0`` from ``|R|``.
+
+    Supported methods:
+
+    * ``"q25"`` / ``"median"`` (``"q50"``) / ``"q75"``: empirical quantiles of
+      off-diagonal ``|R_ij|``.
+    * ``"mean"`` / ``"rms"``: arithmetic mean or root-mean-square of off-diagonal
+      ``|R_ij|``.  ``"rms"`` is the Method-of-Moments baseline best suited to
+      transcriptome-scale compendia where within-module pairs are a small
+      fraction of all pairs.
+    * ``"trim70"`` / ``"trim50"``: per-row lower-70% (or lower-50%) RMS of
+      off-diagonal ``|R_ij|``, stripping out up to 30% (or 50%) within-module
+      neighbors per row so small-``K`` synthetic blocks do not inflate ``r0``.
+    * ``"offblock"``: RMS over pairs belonging to *different* clusters of a
+      coarse average-linkage hierarchical cut on ``1 - |R|``.
+    """
+    A = np.abs(np.asarray(cor, dtype=float))
+    if A.ndim != 2 or A.shape[0] != A.shape[1]:
+        raise ValueError("cor must be a square 2-D matrix")
+    n = A.shape[0]
+    if n < 2:
+        return 0.0
+    A0 = A.copy()
+    np.fill_diagonal(A0, 0.0)
+    iu = np.triu_indices(n, 1)
+    triu = np.clip(A0[iu], 0.0, 1.0)
+    if triu.size == 0:
+        return 0.0
+
+    m = method.lower()
+    if m == "q25":
+        val = float(np.quantile(triu, 0.25))
+    elif m in ("median", "q50"):
+        val = float(np.quantile(triu, 0.50))
+    elif m == "q75":
+        val = float(np.quantile(triu, 0.75))
+    elif m == "mean":
+        val = float(np.mean(triu))
+    elif m == "rms":
+        val = float(np.sqrt(np.mean(triu * triu)))
+    elif m in ("trim70", "trim50"):
+        frac = 0.70 if m == "trim70" else 0.50
+        row_sorted = np.sort(A0, axis=1)[:, 1:]
+        k_keep = max(1, int(round(frac * (n - 1))))
+        sub = row_sorted[:, :k_keep]
+        val = float(np.sqrt(np.mean(sub * sub)))
+    elif m == "offblock":
+        k_cut = min(max(6, int(round(np.sqrt(n)))), n)
+        dist = np.clip(1.0 - A0, 0.0, 1.0)
+        np.fill_diagonal(dist, 0.0)
+        dist = 0.5 * (dist + dist.T)
+        Z = linkage(squareform(dist, checks=False), method="average")
+        lab0 = fcluster(Z, t=k_cut, criterion="maxclust")
+        diff = lab0[iu[0]] != lab0[iu[1]]
+        off = triu[diff] if np.any(diff) else triu
+        val = float(np.sqrt(np.mean(off * off)))
+    else:
+        try:
+            val = float(m)
+        except ValueError:
+            raise ValueError(
+                f"Unknown r0 estimator {method!r}. Expected float in [0, 1) or one of {_R0_METHODS}"
+            )
+        if not (0.0 <= val < 1.0):
+            raise ValueError(f"Numeric r0 must lie in [0, 1), got {val}")
+    return float(np.clip(val, 0.0, 0.999))
+
+
+def loglik_bg(cor: np.ndarray, labels, r0="q25") -> float:
+    r"""Background-adjusted correlation log-likelihood (maximize).
+
+    Extends :func:`log_likelihood_correlation` with an explicit unassigned
+    background class (label ``0`` scoring ``0``) by charging every assigned
+    element ``0.5 * log(1 - r0) < 0``.  When ``all_in_clusters=True`` this
+    differs from ``loglik`` only by the partition-independent constant
+    ``0.5 * n * log(1 - r0)``; when ``all_in_clusters=False`` elements whose
+    within-module correlation fails to clear the background hurdle are naturally
+    evicted to label ``0``.
+    """
+    cor = np.asarray(cor, dtype=float)
+    labels = _as_labels(labels)
+    if cor.ndim != 2 or cor.shape[0] != cor.shape[1]:
+        raise ValueError("cor must be a square 2-D matrix")
+    if cor.shape[0] != labels.size:
+        raise ValueError("cor and labels must have compatible shapes")
+
+    r0_val = _resolve_r0(cor, r0)
+    half_log_bg = 0.5 * _log(1.0 - r0_val) if r0_val > 0.0 else 0.0
+    A = np.abs(cor)
+
+    total = 0.0
+    for s in np.unique(labels[_assigned_mask(labels)]):
+        idx = np.where(labels == s)[0]
+        ns = int(idx.size)
+        if ns < 1:
+            continue
+        if ns == 1:
+            total += half_log_bg
+            continue
+        cs = float(A[np.ix_(idx, idx)].sum())
+        denom = float(ns) * ns - cs
+        if denom <= 0.0 or cs <= 0.0:
+            log_term = _PERFECT_FIT_CAP
+        else:
+            try:
+                log_term = _log(ns / cs) + (ns - 1) * _log((float(ns) * ns - ns) / denom)
+            except (ValueError, ZeroDivisionError):
+                log_term = _PERFECT_FIT_CAP
+            if not _isfinite(log_term):
+                log_term = _PERFECT_FIT_CAP
+        total += 0.5 * log_term + ns * half_log_bg
+    return float(total)
+
+
+def _exact_bg_cluster_term(ns: int, cs: float, r0: float) -> float:
+    """Exact one-sided Gaussian equicorrelation LLR (divided by d) vs null ``Sigma(r0)``."""
+    if ns <= 1:
+        return -1e-6 if ns == 1 else 0.0
+    r_bar = (cs - ns) / float(ns * (ns - 1))
+    if r_bar <= r0:
+        return 0.0
+    if r_bar >= 1.0 - 1e-12:
+        r_bar = 1.0 - 1e-12
+    a0 = 1.0 + (ns - 1.0) * r0
+    a1 = 1.0 + (ns - 1.0) * r_bar
+    b0 = 1.0 - r0
+    b1 = 1.0 - r_bar
+    val = 0.5 * (
+        _log(a0 / a1)
+        + (ns - 1.0) * _log(b0 / b1)
+        + (a1 / a0)
+        + (ns - 1.0) * (b1 / b0)
+        - float(ns)
+    )
+    return val if _isfinite(val) else _PERFECT_FIT_CAP
+
+
+def loglik_bg_exact(cor: np.ndarray, labels, r0="rms") -> float:
+    """Exact Gaussian null-referenced equicorrelation LLR against ``Sigma_s(r0)`` (maximize).
+
+    Unassigned elements (label ``0``) sit at the baseline equicorrelation null
+    and contribute ``0``.  Active modules ``s >= 1`` are scored under the
+    one-sided alternative ``rho_s > r0``.
+    """
+    cor = np.asarray(cor, dtype=float)
+    labels = _as_labels(labels)
+    if cor.ndim != 2 or cor.shape[0] != cor.shape[1]:
+        raise ValueError("cor must be a square 2-D matrix")
+    if cor.shape[0] != labels.size:
+        raise ValueError("cor and labels must have compatible shapes")
+
+    r0_val = _resolve_r0(cor, r0)
+    A = np.abs(cor)
+    total = 0.0
+    for s in np.unique(labels[_assigned_mask(labels)]):
+        idx = np.where(labels == s)[0]
+        ns = int(idx.size)
+        if ns < 1:
+            continue
+        cs = float(A[np.ix_(idx, idx)].sum()) if ns >= 2 else 1.0
+        total += _exact_bg_cluster_term(ns, cs, r0_val)
+    return float(total)
+
+
+def _penalized_bg_exact_loglik(cor: np.ndarray, labels, n_samples: int,
+                               *, penalty_per_cluster: float, r0="rms") -> float:
+    cor = np.asarray(cor, dtype=float)
+    labels = _as_labels(labels)
+    ll = loglik_bg_exact(cor, labels, r0=r0)
+    if not np.isfinite(ll):
+        return np.inf
+    k = _n_coherent_clusters(labels)
+    if k < 1:
+        return np.inf
+    d = int(n_samples)
+    return -2.0 * d * ll + penalty_per_cluster * k
+
+
+def loglik_bg_bic(cor: np.ndarray, labels, n_samples: int, r0="rms") -> float:
+    """BIC for the exact background-referenced equicorrelation model (minimize)."""
+    d = max(int(n_samples), 2)
+    return _penalized_bg_exact_loglik(
+        cor, labels, n_samples, penalty_per_cluster=float(np.log(d)), r0=r0
+    )
+
+
+def loglik_bg_aic(cor: np.ndarray, labels, n_samples: int, r0="rms") -> float:
+    """AIC for the exact background-referenced equicorrelation model (minimize)."""
+    return _penalized_bg_exact_loglik(
+        cor, labels, n_samples, penalty_per_cluster=2.0, r0=r0
+    )
+
+
+def cohesion(cor: np.ndarray, labels) -> float:
+    """Mean within-cluster absolute correlation over assigned coherent elements (maximize).
+
+    For each element ``i`` in a non-singleton assigned cluster ``C_s``
+    (``s >= 1, |C_s| >= 2``), let ``r_bar(i)`` be its mean ``|R_ij|`` to the
+    other ``|C_s| - 1`` members of ``C_s``.  Returns the average of ``r_bar(i)``
+    over all ``n_coh`` elements belonging to non-singleton clusters (bounded in
+    ``[0, 1]``).  Pair with :func:`coverage` under ``mode="nsga2"`` and
+    ``all_in_clusters=False`` for parameter-free grey-module (unassigned)
+    co-expression discovery.
+    """
+    cor = np.asarray(cor, dtype=float)
+    labels = _as_labels(labels)
+    if cor.ndim != 2 or cor.shape[0] != cor.shape[1]:
+        raise ValueError("cor must be a square 2-D matrix")
+    if cor.shape[0] != labels.size:
+        raise ValueError("cor and labels must have compatible shapes")
+
+    A = np.abs(cor)
+    tot_coh = 0.0
+    n_coh = 0
+    for s in np.unique(labels[_assigned_mask(labels)]):
+        idx = np.where(labels == s)[0]
+        ns = int(idx.size)
+        if ns >= 2:
+            sub = A[np.ix_(idx, idx)]
+            off_sum = float(sub.sum()) - float(np.trace(sub))
+            tot_coh += max(off_sum, 0.0) / float(ns - 1)
+            n_coh += ns
+    if n_coh < 2:
+        return 0.0
+    return float(np.clip(tot_coh / float(n_coh), 0.0, 1.0))
+
+
+def coverage(cor: np.ndarray, labels) -> float:
+    """Fraction of elements assigned to non-singleton clusters ``s >= 1`` (maximize).
+
+    Bounded in ``[0, 1]``.  Complements :func:`cohesion` in multi-objective
+    (``mode="nsga2"``) co-expression module discovery with
+    ``all_in_clusters=False``.
+    """
+    labels = _as_labels(labels)
+    n = labels.size
+    if n == 0:
+        return 0.0
+    assigned = labels[_assigned_mask(labels)]
+    if assigned.size == 0:
+        return 0.0
+    _, counts = np.unique(assigned, return_counts=True)
+    n_coh = int(counts[counts >= 2].sum())
+    return float(n_coh) / float(n)
 
 
 # --------------------------------------------------------------------------- #
@@ -589,6 +860,32 @@ METRICS: Dict[str, MetricSpec] = {
         "AIC for the one-factor block model (selects module count).",
         wants_n=True,
     ),
+    "loglik_bg": MetricSpec(
+        "loglik_bg", "max", "cor", loglik_bg,
+        "Background-adjusted correlation log-likelihood (use @q25/@trim70/@rms/@r0).",
+    ),
+    "loglik_bg_exact": MetricSpec(
+        "loglik_bg_exact", "max", "cor", loglik_bg_exact,
+        "Exact Gaussian null-referenced equicorrelation LLR vs Sigma(r0).",
+    ),
+    "loglik_bg_bic": MetricSpec(
+        "loglik_bg_bic", "min", "cor", loglik_bg_bic,
+        "BIC for exact background-referenced equicorrelation LLR (default @rms).",
+        wants_n=True,
+    ),
+    "loglik_bg_aic": MetricSpec(
+        "loglik_bg_aic", "min", "cor", loglik_bg_aic,
+        "AIC for exact background-referenced equicorrelation LLR (default @rms).",
+        wants_n=True,
+    ),
+    "cohesion": MetricSpec(
+        "cohesion", "max", "cor", cohesion,
+        "Mean within-cluster |R| over assigned coherent elements in [0, 1].",
+    ),
+    "coverage": MetricSpec(
+        "coverage", "max", "cor", coverage,
+        "Fraction of elements assigned to non-singleton clusters in [0, 1].",
+    ),
     "silhouette": MetricSpec(
         "silhouette", "max", "X", silhouette,
         "Mean silhouette coefficient in [-1, 1].",
@@ -629,6 +926,9 @@ METRICS: Dict[str, MetricSpec] = {
 #: Metrics whose name accepts a trailing ``@q`` to set the factor rank.
 FACTOR_METRICS = ("loglik_factor", "loglik_factor_bic", "loglik_factor_aic")
 
+#: Metrics whose name accepts a trailing ``@r0`` (method name or float in [0, 1)).
+BG_METRICS = ("loglik_bg", "loglik_bg_exact", "loglik_bg_bic", "loglik_bg_aic")
+
 
 def factor_rank(name: str) -> int:
     """The factor rank encoded in a metric name (``loglik_factor@3`` -> 3)."""
@@ -638,29 +938,55 @@ def factor_rank(name: str) -> int:
     return 1
 
 
+def bg_r0_spec(name: str):
+    """The ``r0`` estimator or float encoded in a ``BG_METRICS`` name."""
+    base, sep, arg = name.partition("@")
+    if not sep or base not in BG_METRICS:
+        return "q25" if base == "loglik_bg" else "rms"
+    low = arg.lower()
+    if low in _R0_METHODS:
+        return low
+    try:
+        val = float(arg)
+    except ValueError:
+        raise KeyError(
+            f"Background r0 in {name!r} must be a float in [0, 1) or one of {_R0_METHODS}"
+        )
+    if not (0.0 <= val < 1.0):
+        raise KeyError(f"Background r0 in {name!r} must lie in [0, 1)")
+    return val
+
+
 def get_metric(name: str) -> MetricSpec:
     """Look up a metric by name, with a helpful error on typos.
 
     Factor metrics accept a rank suffix: ``loglik_factor@3`` optimizes the
-    rank-3 model.  Without a suffix the rank is 1.
+    rank-3 model.  Background-adjusted correlation metrics accept a background
+    estimator suffix: e.g. ``loglik_bg@trim70`` or ``loglik_bg_bic@rms``.
     """
     base, sep, arg = name.partition("@")
     if sep:
-        if base not in FACTOR_METRICS:
-            raise KeyError(
-                f"Metric {base!r} takes no '@' argument. "
-                f"Parameterizable metrics: {', '.join(FACTOR_METRICS)}"
-            )
-        try:
-            q = int(arg)
-        except ValueError:
-            raise KeyError(f"Factor rank in {name!r} must be an integer")
-        if q < 1:
-            raise KeyError(f"Factor rank in {name!r} must be >= 1")
-        spec = METRICS[base]
-        return MetricSpec(name, spec.direction, spec.needs,
-                          partial(spec.func, q=q), spec.description,
-                          wants_n=spec.wants_n)
+        if base in FACTOR_METRICS:
+            try:
+                q = int(arg)
+            except ValueError:
+                raise KeyError(f"Factor rank in {name!r} must be an integer")
+            if q < 1:
+                raise KeyError(f"Factor rank in {name!r} must be >= 1")
+            spec = METRICS[base]
+            return MetricSpec(name, spec.direction, spec.needs,
+                              partial(spec.func, q=q), spec.description,
+                              wants_n=spec.wants_n)
+        if base in BG_METRICS:
+            r0_arg = bg_r0_spec(name)
+            spec = METRICS[base]
+            return MetricSpec(name, spec.direction, spec.needs,
+                              partial(spec.func, r0=r0_arg), spec.description,
+                              wants_n=spec.wants_n)
+        raise KeyError(
+            f"Metric {base!r} takes no '@' argument. "
+            f"Parameterizable metrics: {', '.join(FACTOR_METRICS + BG_METRICS)}"
+        )
     try:
         return METRICS[name]
     except KeyError:

@@ -23,8 +23,46 @@ __all__ = [
     "random_partition",
     "read_partitions",
     "consolidate_labels",
+    "canonical_labels",
     "repair",
 ]
+
+
+def canonical_labels(labels, drop_singletons: bool = False) -> np.ndarray:
+    """Relabel non-zero clusters to ``1..K`` in order of first appearance.
+
+    Unassigned elements (label ``0``) remain ``0``.  Unlike
+    :func:`consolidate_labels`, which orders cluster IDs by their old numeric
+    values, this produces a permutation-invariant canonical representation so
+    identical partitions with different cluster numbering share the same byte
+    key for caching and deduplication.
+    """
+    arr = np.asarray(labels, dtype=int).copy()
+    if arr.ndim != 1:
+        raise ValueError("labels must be a 1-D array or sequence")
+    if drop_singletons and arr.size:
+        uniq, cnts = np.unique(arr, return_counts=True)
+        for u, c in zip(uniq, cnts):
+            if u > 0 and c < 2:
+                arr[arr == u] = 0
+    if arr.size == 0:
+        return arr
+    out = np.zeros(arr.size, dtype=int)
+    nz = np.where(arr > 0)[0]
+    if nz.size == 0:
+        return out
+    vals = arr[nz]
+    _, first_idx = np.unique(vals, return_index=True)
+    ordered_ids = vals[np.sort(first_idx)]
+    max_id = int(ordered_ids.max())
+    if max_id <= 4 * arr.size + 64:
+        lut = np.zeros(max_id + 1, dtype=int)
+        lut[ordered_ids] = np.arange(1, ordered_ids.size + 1, dtype=int)
+        out[nz] = lut[vals]
+    else:
+        mapping = {int(old): new for new, old in enumerate(ordered_ids, start=1)}
+        out[nz] = [mapping[int(v)] for v in vals]
+    return out
 
 
 def consolidate_labels(labels):
@@ -120,7 +158,7 @@ def read_partitions(path: str, sep: str = ",", expected_len: int | None = None):
 
 
 def repair(labels, g_max: int, all_in_clusters: bool,
-           rng: np.random.Generator) -> np.ndarray:
+           rng: np.random.Generator, min_module_size: int = 1) -> np.ndarray:
     """Return a valid partition derived from ``labels``.
 
     Guarantees:
@@ -129,8 +167,8 @@ def repair(labels, g_max: int, all_in_clusters: bool,
     * the number of distinct clusters is between 2 and ``g_max``;
     * when ``all_in_clusters`` is true there are no ``0`` (unassigned) labels.
 
-    Clusters are merged at random if there are more than ``g_max``; a singleton
-    second cluster is created at random if a partition collapses to one cluster.
+    Clusters are merged at random if there are more than ``g_max``; two
+    non-empty clusters are created if a partition collapses below two clusters.
     """
     labels = np.asarray(labels, dtype=int).copy()
     n = labels.size
@@ -140,6 +178,11 @@ def repair(labels, g_max: int, all_in_clusters: bool,
         zero_mask = labels == 0
         if zero_mask.any():
             labels[zero_mask] = rng.integers(1, max(2, g_max) + 1, size=int(zero_mask.sum()))
+    elif min_module_size > 1 and n > 0:
+        uniq, cnts = np.unique(labels, return_counts=True)
+        for u, c in zip(uniq, cnts):
+            if u > 0 and c < min_module_size:
+                labels[labels == u] = 0
 
     labels = np.asarray(consolidate_labels(labels), dtype=int)
 
@@ -147,21 +190,52 @@ def repair(labels, g_max: int, all_in_clusters: bool,
     assigned = labels[labels != 0]
     uniques = np.unique(assigned)
     if uniques.size > g_max:
-        keep = set(rng.choice(uniques, size=g_max, replace=False).tolist())
+        counts = np.array([int(np.sum(labels == c)) for c in uniques])
+        keep_idx = np.argsort(counts)[-g_max:]
+        keep = set(uniques[keep_idx].tolist())
+        keep_list = list(keep)
         for c in uniques:
             if c not in keep:
-                target = rng.choice(list(keep))
-                labels[labels == c] = target
+                if all_in_clusters:
+                    labels[labels == c] = rng.choice(keep_list)
+                else:
+                    labels[labels == c] = 0
         labels = np.asarray(consolidate_labels(labels), dtype=int)
 
     # Guarantee at least two clusters so validity metrics stay defined.
     assigned = labels[labels != 0]
-    if np.unique(assigned).size < 2 and n >= 2:
-        low = 1 if all_in_clusters else 0
-        # Flip a random non-empty subset of elements to a fresh cluster id.
-        new_id = (labels.max() + 1) if labels.size else 1
-        idx = rng.choice(n, size=max(1, n // 2), replace=False)
-        labels[idx] = new_id
+    n_assigned_clusters = np.unique(assigned).size
+    if n_assigned_clusters < 2 and n >= 2:
+        if n_assigned_clusters == 0:
+            if all_in_clusters:
+                labels[:] = 1
+                idx = rng.choice(n, size=max(1, n // 2), replace=False)
+                labels[idx] = 2
+            else:
+                k_pair = min(max(2, min_module_size), n // 2)
+                idx = rng.choice(n, size=2 * k_pair, replace=False)
+                labels[idx[:k_pair]] = 1
+                labels[idx[k_pair:]] = 2
+        else:
+            # Exactly 1 assigned cluster exists.
+            new_id = int(labels.max()) + 1
+            if all_in_clusters:
+                idx = rng.choice(n, size=max(1, n // 2), replace=False)
+                labels[idx] = new_id
+            else:
+                zero_idx = np.where(labels == 0)[0]
+                k_take = min(max(2, min_module_size), max(1, n // 2))
+                if zero_idx.size >= k_take:
+                    idx = rng.choice(zero_idx, size=k_take, replace=False)
+                    labels[idx] = new_id
+                else:
+                    one_idx = np.where(labels > 0)[0]
+                    if one_idx.size >= 2:
+                        idx = rng.choice(one_idx, size=max(1, one_idx.size // 2), replace=False)
+                        labels[idx] = new_id
+                    else:
+                        idx = rng.choice(n, size=max(1, n // 2), replace=False)
+                        labels[idx] = new_id
         labels = np.asarray(consolidate_labels(labels), dtype=int)
 
     return labels

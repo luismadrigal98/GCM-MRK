@@ -1,7 +1,7 @@
 """Iris as optimizer validation, not a recovery benchmark.
 
 On Iris the internal validity indices prefer k=2 (merging the overlapping
-versicolor/virginica), a textbook fact: the three-species labelling has a
+versicolor/virginica), a textbook fact: the three-species labeling has a
 *lower* silhouette than the two-cluster split. The point of including Iris is
 therefore to show that the GA reaches the same index optimum a standard method
 does --- i.e. that it is a faithful, competent optimizer of whichever geometric

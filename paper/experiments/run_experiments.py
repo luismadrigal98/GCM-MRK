@@ -288,7 +288,19 @@ def empirical_block(rows, meta, n_top=200, g_max=EMP_G_MAX):
 # --------------------------------------------------------------------------- #
 # Figures
 # --------------------------------------------------------------------------- #
+def save_values(name, header, rows):
+    """Write the numbers behind one figure to results/figure_values/<name>.csv."""
+    out = RESULTS / "figure_values"
+    out.mkdir(exist_ok=True)
+    with open(out / f"{name}.csv", "w", newline="") as fh:
+        wr = csv.writer(fh)
+        wr.writerow(header)
+        wr.writerows(rows)
+
+
 def fig_convergence(res):
+    save_values("convergence", ["generation", "best_fitness", "mean_fitness"],
+                [[h["gen"], h["max"], h["avg"]] for h in res.history])
     gens = [h["gen"] for h in res.history]
     fig, ax = plt.subplots(figsize=(FIG_WIDTH, 3.2))
     ax.plot(gens, [h["max"] for h in res.history], label="best", lw=1.8)
@@ -318,7 +330,7 @@ def fig_model_selection(scan, k_true):
     ax2.axvline(kaic, color="C2", lw=0.8, alpha=0.6,
                 label=f"loglik_aic minimum (k={kaic})")
     ax1.axvline(k_true, color="k", ls=":", lw=1, label=f"true k={k_true}")
-    # matplotlib names unlabelled artists "_childN"; keep them out of the legend
+    # matplotlib names unlabeled artists "_childN"; keep them out of the legend
     lines = [l for l in ax1.get_lines() + ax2.get_lines()
              if not l.get_label().startswith("_")]
     ax1.legend(lines, [l.get_label() for l in lines], frameon=False, fontsize=8,
@@ -334,6 +346,8 @@ def fig_pareto(res):
     bic = np.array([s["scores"]["bic"] for s in res.pareto_front])
     kk = np.array([n_clusters(s["labels"]) for s in res.pareto_front])
     order = np.argsort(ll)
+    save_values("pareto", ["loglik", "geometric_bic", "n_clusters"],
+                [[ll[i], bic[i], kk[i]] for i in order])
     fig, ax = plt.subplots(figsize=(FIG_WIDTH, 3.2))
     sc = ax.scatter(ll[order], bic[order], c=kk[order], cmap="viridis", s=40,
                     edgecolor="k", lw=0.4)
@@ -354,6 +368,8 @@ def fig_iris_silhouette(X, labels):
         a = D[i, own].sum() / max(1, own.sum() - 1)
         b = min(D[i, labels == c].mean() for c in uniq if c != labels[i])
         sil[i] = (b - a) / max(a, b)
+    save_values("iris_silhouette", ["sample", "cluster", "silhouette"],
+                [[i, labels[i], sil[i]] for i in range(len(labels))])
     fig, ax = plt.subplots(figsize=(FIG_WIDTH, 3.2)); y = 0
     for c in uniq:
         vals = np.sort(sil[labels == c]); ax.barh(range(y, y + len(vals)), vals,
@@ -372,6 +388,11 @@ def fig_empirical_eigengenes(module_rows, eigengenes, is_tumor):
         return
     # show the modules most associated with phenotype
     order = sorted(module_rows, key=lambda m: m["tumor_normal_q"])[:6]
+    save_values("empirical_eigengenes",
+                ["module", "bh_q", "sample", "tissue", "eigengene"],
+                [[m["module"], m["tumor_normal_q"], i,
+                  "tumor" if is_tumor[i] else "normal", v]
+                 for m in order for i, v in enumerate(eigengenes[m["module"]])])
     fig, ax = plt.subplots(figsize=(FIG_WIDTH, 3.2))
     pos = 0; ticks = []; ticklab = []
     for m in order:
@@ -396,17 +417,17 @@ def fig_empirical_eigengenes(module_rows, eigengenes, is_tumor):
 def fig_dimred_synthetic(X, labels, truth, name):
     """PCA + correlation-MDS embeddings of a synthetic clustering result."""
     fig, axes = plt.subplots(1, 2, figsize=(FIG_WIDTH, 3.0))
-    for ax, method, title in zip(
-        axes,
-        ["pca", "cor_mds"],
-        ["PCA", "Correlation MDS (1−|R|)"],
-    ):
-        X2 = reduce_dimensions(X, labels, method=method)
-        plot_clusters(X2, labels, method=method, ax=ax, title=title,
-                      truth=truth, show_legend=(method == "pca"))
-    fig.suptitle(f"{name}: recovered clusters", fontsize=10, fontweight="bold")
-    fig.tight_layout(rect=[0, 0, 1, 0.94])
     tag = name.lower().replace("-", "_").replace(" ", "_")
+    values = []
+    for ax, method, panel in zip(axes, ["pca", "cor_mds"], ["(a)", "(b)"]):
+        X2 = reduce_dimensions(X, labels, method=method)
+        plot_clusters(X2, labels, method=method, ax=ax,
+                      truth=truth, show_legend=(method == "pca"))
+        ax.set_title(panel, loc="left", fontsize=9)
+        values += [[method, i, labels[i], truth[i], *X2[i]] for i in range(len(X2))]
+    save_values(f"dimred_{tag}", ["embedding", "gene", "module", "true_module",
+                                  "dim1", "dim2"], values)
+    fig.tight_layout()
     fig.savefig(FIGURES / f"dimred_{tag}.pdf")
     plt.close(fig)
 
@@ -414,14 +435,14 @@ def fig_dimred_synthetic(X, labels, truth, name):
 def fig_dimred_empirical(G, labels):
     """PCA + correlation-MDS of the GSE183947 gene modules."""
     fig, axes = plt.subplots(1, 2, figsize=(FIG_WIDTH, 3.7))
-    for ax, method, title in zip(
-        axes,
-        ["pca", "cor_mds"],
-        ["PCA", "Correlation MDS (1−|R|)"],
-    ):
+    values = []
+    for ax, method, panel in zip(axes, ["pca", "cor_mds"], ["(a)", "(b)"]):
         X2 = reduce_dimensions(G, labels, method=method, by_sample=True)
-        plot_clusters(X2, labels, method=method, ax=ax, title=title,
-                      show_legend=False)
+        plot_clusters(X2, labels, method=method, ax=ax, show_legend=False)
+        ax.set_title(panel, loc="left", fontsize=9)
+        values += [[method, i, labels[i], *X2[i]] for i in range(len(X2))]
+    save_values("dimred_empirical", ["embedding", "gene", "module", "dim1",
+                                     "dim2"], values)
     # Fourteen modules: a legend inside either panel covers the centroids, so
     # one shared legend goes below both.
     seen = {}
@@ -430,9 +451,7 @@ def fig_dimred_empirical(G, labels):
             seen[lab] = h
     fig.legend(seen.values(), seen.keys(), loc="lower center", ncol=7,
                fontsize=8, frameon=False, markerscale=0.8)
-    fig.suptitle("GSE183947: co-expression modules in reduced dimensions",
-                 fontsize=10, fontweight="bold")
-    fig.tight_layout(rect=[0, 0.13, 1, 0.94])
+    fig.tight_layout(rect=[0, 0.13, 1, 1])
     fig.savefig(FIGURES / "dimred_empirical.pdf")
     plt.close(fig)
 

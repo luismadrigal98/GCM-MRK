@@ -102,6 +102,11 @@ FIG_GEN_LABELS = {
     "network": "network\n(LFR)",
 }
 
+#: one-word column headers for the table; its note gives the full names
+TABLE_GEN_LABELS = {"onefactor": "One-factor", "multifactor": "Multi-factor",
+                    "hub": "Hub", "overlapping": "Overlapping",
+                    "counts": "Counts", "network": "Network"}
+
 GEN_LABELS = {
     "onefactor": "one-factor $\\pm$ (GCM's model)",
     "multifactor": "multi-factor, continuous loadings",
@@ -219,8 +224,8 @@ def write_latex(data):
     gens = [g for g in GEN_ORDER if g in res]
 
     rows = ["\\begin{tabular}{@{}l" + "r" * len(gens) + "@{}}", "\\hline",
-            "Method & " + " & ".join("\\rotatebox{60}{" + GEN_LABELS[g] + "}"
-                                     for g in gens) + " \\\\", "\\hline"]
+            "Method & " + " & ".join(TABLE_GEN_LABELS[g] for g in gens)
+            + " \\\\", "\\hline"]
     for m in METHOD_ORDER:
         cells = []
         for g in gens:

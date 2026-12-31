@@ -340,10 +340,11 @@ DISPLAY = {"ecoli_colombos": ("\\emph{E. coli}", "COLOMBOS"),
 def write_latex(data):
     res = data["results"]
     names = list(res)
-    head = " & ".join("\\shortstack{%s\\\\%s}" % DISPLAY.get(n, (n.replace("_", "\\_"), ""))
-                      for n in names)
+    # two header rows (organism, compendium), one entry per cell
+    shown = [DISPLAY.get(n, (n.replace("_", "\\_"), "")) for n in names]
     rows = ["\\begin{tabular}{@{}l" + "r" * len(names) + "@{}}", "\\hline",
-            "Method & " + head + " \\\\", "\\hline"]
+            " & " + " & ".join(d[0] for d in shown) + " \\\\",
+            "Method & " + " & ".join(d[1] for d in shown) + " \\\\", "\\hline"]
     best = {n: max((res[n]["methods"][m].get("f1rr", -1) for m in METHOD_ORDER
                     if m in res[n]["methods"]), default=-1) for n in names}
     for m in METHOD_ORDER:
@@ -366,6 +367,8 @@ def write_latex(data):
     # ...Score rather than ...F1.
     M += mac("SaelensNTop", data["meta"]["n_top"])
     M += mac("SaelensNDatasets", len(names))
+    n_samp = [res[n]["n_samples"] for n in names]
+    M += mac("SaelensSamplesMin", min(n_samp)) + mac("SaelensSamplesMax", max(n_samp))
     for m, short in [("gcm_loglik", "Loglik"), ("gcm_factor", "Factor"),
                      ("wgcna", "Wgcna")]:
         wins = sum(1 for n in names

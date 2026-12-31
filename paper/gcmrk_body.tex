@@ -19,9 +19,10 @@ the notion of a good module is intrinsically correlational: genes in a module
 should be strongly co-expressed across conditions, regardless of their absolute
 expression levels or Euclidean geometry. Tools such as WGCNA~\cite{Langfelder2008},
 Clust~\cite{AbuJamous2018}, and UNCLES~\cite{AbuJamous2015} encode this intuition
-through correlation networks or consensus procedures, and comparative studies
-show that module-detection performance depends strongly on how the objective is
-framed~\cite{Saelens2018}. Yet the correlation-based quality of the final
+through correlation networks or consensus procedures. In a comprehensive evaluation
+against known regulatory networks, decomposition methods recovered modules better than
+clustering and the other strategies tested~\cite{Saelens2018}, but clustering into
+non-overlapping modules remains common in practice, and it is the setting of this paper. Yet the correlation-based quality of the final
 modules is still, in most pipelines, assessed only after the clustering
 algorithm has finished optimizing a different, geometric objective.
 
@@ -31,14 +32,14 @@ defines a good partition for their problem, and a search procedure evolves a
 partition to optimize that criterion directly. This is attractive whenever the
 criterion of interest is (i) not what standard algorithms optimize, (ii)
 non-differentiable or combinatorial, or (iii) most naturally expressed as a
-trade-off between competing concerns---fit versus parsimony, compactness versus
+trade-off between competing concerns: fit versus parsimony, compactness versus
 separation. Direct optimization of clustering criteria has a long history in
 evolutionary computation~\cite{Maulik2000,Handl2007}, but it is rarely packaged
 as a practical, dependency-light tool aimed at the co-expression use case and
 built around a correlation objective.
 
-While traditional numerical optimizers---such as Newton-Raphson, Powell's method, or the Simplex 
-algorithm---are highly effective for continuous parameter estimation, they are fundamentally 
+While traditional numerical optimizers (such as Newton-Raphson, Powell's method, or the Simplex 
+algorithm) are highly effective for continuous parameter estimation, they are fundamentally 
 ill-suited for this clustering framework. These methods require a continuous search space and 
 differentiable objective functions to calculate valid step directions. In contrast, identifying 
 optimal partitions is an inherently discrete, combinatorial problem. Our objective functions are 
@@ -59,23 +60,25 @@ on an explicit likelihood framework: the absolute-correlation criterion used
 throughout the field is the profile log-likelihood of a block-diagonal one-factor
 Gaussian with equal-magnitude loadings, and it is the constrained member of a
 family whose general form permits $q$ factors with free loadings. Making that
-nesting visible turns an implicit modelling choice---that a module's members
-respond to their regulator equally strongly, and to one regulator only---into a
+nesting visible turns an implicit modeling choice (that a module's members
+respond to their regulator equally strongly, and to one regulator only) into a
 testable assumption with a strictly more general alternative. Second, we hybridize
 the GA with an efficient memetic local search and benchmark it against the
-community-detection and network methods that dominate practice---Leiden
+community-detection and network methods that dominate practice (Leiden
 \cite{Traag2019}, Louvain~\cite{Blondel2008}, spectral
 clustering~\cite{NgJordanWeiss2002}, Markov clustering~\cite{VanDongen2008} and
-WGCNA~\cite{Langfelder2008}---each given the true number of modules or tuned
-against ground truth, so that no margin can be attributed to unfavourable settings
-for a competitor. Third, we test on real data with real ground truth, using an established module-detection benchmark~\cite{Saelens2018}, which pairs expression compendia
-from three organisms with curated module definitions derived from regulatory
-networks. Fourth, we characterize when our own
-objective is wrong: across data-generating processes that violate the block model
+WGCNA~\cite{Langfelder2008}). In the main synthetic comparisons each is given the true number of
+modules or tuned against ground truth, so that no margin in them can be attributed to
+unfavorable settings for a competitor. Third, we test on real data with curated
+modules, using an established module-detection benchmark~\cite{Saelens2018} that pairs expression compendia
+from three organisms with module definitions derived from regulatory
+networks, and we separate two things such a comparison mixes: where a method draws
+module boundaries, and how many modules it returns. Fourth, we characterize when our own
+objective fails: across data-generating processes that violate the block model
 we identify two structural regimes in which maximizing the constrained likelihood
-moves \emph{away} from the true modules, demonstrate that this is model
-misspecification rather than optimizer failure, and show that the free-loading
-model removes the failure on those processes. The implementation is deliberately minimal---depending only on NumPy~\cite{Harris2020}, SciPy~\cite{Virtanen2020}, pandas~\cite{McKinney2010} and Matplotlib~\cite{Hunter2007}, with internal
+recovers the modules poorly when samples are few. We show that the search is not
+the cause, that the loss shrinks as samples accumulate, and that the free-loading
+model recovers part of it on those processes without more data. The implementation is deliberately minimal, depending only on NumPy~\cite{Harris2020}, SciPy~\cite{Virtanen2020}, pandas~\cite{McKinney2010} and Matplotlib~\cite{Hunter2007}, with internal
 k-means++~\cite{ArthurVassilvitskii2007} and correlation-distance hierarchical
 seeders, behind one swappable-metric interface that also exposes standard
 geometric indices and a multi-objective (NSGA-II~\cite{Deb2002}) mode.
@@ -101,7 +104,7 @@ population of partitions to optimize these scores in their natural direction
 \paragraph*{A generative model for correlation modules.}
 The correlation objective is the maximum log-likelihood of an explicit
 generative model, which we state here and derive in full in
-\nameref{AppendixA}. Let the data matrix $\mathbf{X}\in\mathbb{R}^{n\times d}$
+\nameref{S1_Appendix}. Let the data matrix $\mathbf{X}\in\mathbb{R}^{n\times d}$
 hold $n$ genes measured over $d$ samples, row-standardized. We model each
 \emph{sample} (column) as an independent draw from a multivariate Gaussian over
 genes, $N(\mathbf{0},\Sigma)$, whose correlation matrix $\Sigma$ is
@@ -113,14 +116,14 @@ with $\sigma_g\in\{\pm\lambda_s\}$, so that any two genes in the module share
 $\lvert\mathrm{corr}\rvert = \rho_s$. This is exactly the core assumption of a
 co-expression module (one regulator, up- or down-regulating its targets).
 
-\paragraph*{The likelihood reduces to the project's objective.}
+\paragraph*{The likelihood reduces to the correlation objective.}
 Let $\mathbf{R}$ be the Pearson correlation matrix between genes and, for module
 $s$ of size $n_s$, let
 \begin{equation}
 \label{eq:cs}
 C_s = \sum_{i\in s}\sum_{j\in s} \lvert R_{ij}\rvert \in [\,n_s,\,n_s^{2}\,]
 \end{equation}
-(the unit diagonal is included). As shown in \nameref{AppendixA}, the
+(the unit diagonal is included). As shown in \nameref{S1_Appendix}, the
 maximum-likelihood common coherence of a module is its mean absolute
 off-diagonal correlation, $\hat\rho_s=(C_s-n_s)/(n_s^2-n_s)$, and at that
 estimate the trace term of the Gaussian log-likelihood collapses to the module
@@ -143,7 +146,7 @@ correlated cluster is awarded a large finite reward rather than $+\infty$ for
 numerical stability.
 
 \paragraph*{Model selection: information criteria.}
-The raw likelihood favours more modules, since splitting a coherent module into
+The raw likelihood favors more modules, since splitting a coherent module into
 coherent sub-modules does not necessarily lower $\mathcal{L}$. Because each module carries a single coherence parameter $\rho_s$, the model with $K$ modules has $K$ free
 parameters, and the standard information criteria over the $d$ samples are
 \begin{equation}
@@ -154,7 +157,8 @@ parameters, and the standard information criteria over the $d$ samples are
 \end{equation}
 to be minimized (targets \texttt{loglik\_bic}, \texttt{loglik\_aic}). The
 likelihood scales with the sample size $d$ while the penalty does not, so more
-samples correctly license more modules. This is distinct from the geometric
+samples license more modules. With hundreds or thousands of samples the penalty
+becomes negligible, and the bound $g_{\max}$ rather than the criterion can then decide $K$. This is distinct from the geometric
 \texttt{bic}/\texttt{aic} targets, whose Euclidean-Gaussian assumption conflicts
 with the absolute-correlation objective when modules contain anti-correlated
 members, which is precisely the regime in which the correlation criteria are the right
@@ -220,7 +224,7 @@ across all evaluations of $\mathcal{L}$.
 Visual inspection of clustering results is essential for communicating and
 sanity-checking a partition.  \tool{} provides built-in tools for projecting the
 clustered data into two (or three) dimensions, with the cluster labels shown as
-colours.  Two embedding methods are always available (no extra dependencies):
+colors.  Two embedding methods are always available (no extra dependencies):
 \emph{principal component analysis} (PCA), a linear projection preserving maximal
 variance, and \emph{correlation multidimensional scaling} (correlation MDS), a
 classical MDS embedding~\cite{Torgerson1952} on the correlation distance matrix
@@ -230,7 +234,7 @@ space the log-likelihood operates in: if modules are well-separated in
 correlation, they appear well-separated in the MDS embedding.  For users with
 additional packages installed, t-SNE~\cite{vanderMaaten2008} and
 UMAP~\cite{McInnes2018} are also supported and may better resolve local
-neighbourhood structure in large or high-dimensional datasets.  These tools are
+neighborhood structure in large or high-dimensional datasets.  These tools are
 exposed both through the Python API (\texttt{reduce\_dimensions} and
 \texttt{plot\_clusters}) and the command line (\texttt{gcmrk visualize}).
 
@@ -260,7 +264,7 @@ targets are treated as competing objectives and NSGA-II~\cite{Deb2002}
 fast non-dominated sorting with crowding distance is used. Variation is two-point
 crossover on label vectors plus a reassignment mutation that moves a small
 fraction of elements to random clusters.
-\item \textbf{Repair.} After every operator a partition is relabelled to
+\item \textbf{Repair.} After every operator a partition is relabeled to
 consecutive integers and constrained to have between $2$ and $g_{\max}$ clusters,
 so that all validity metrics remain well defined (degenerate single-cluster or
 empty-cluster partitions are repaired).
@@ -270,7 +274,7 @@ that repeatedly applies the single element reassignment most improving the
 objective until none remains (a memetic, Lamarckian GA). The gain of a move
 touches only the source and target modules, so it is computed incrementally in
 $\mathcal{O}(\text{module size})$ from $C_s$ (Eq~\eqref{eq:cs}); a full sweep is
-$\mathcal{O}(n^2)$. This step performs exactly the move that agglomerative clustering---used here only for seeding---cannot, namely reassigning an element after an early merge; the ablation in Results shows it accounts for much of the optimizer's margin at moderate noise, though not at the highest noise level tested. When the objective is a penalized
+$\mathcal{O}(n^2)$. This step performs exactly the move that agglomerative clustering, used here only for seeding, cannot, namely reassigning an element after an early merge; the ablation in Results shows it accounts for much of the optimizer's margin at moderate noise, though not at the highest noise level tested. When the objective is a penalized
 criterion (Eq~\eqref{eq:loglikic}) the hill-climb optimizes that criterion, so it
 also merges spurious modules.
 \end{enumerate}
@@ -283,7 +287,7 @@ normalized objectives across the front. All experiments use crossover probabilit
 Because $\mathcal{L}$ (Eq~\eqref{eq:loglik}) has no parsimony term (penalization against more clusters), \tool{} offers three routes to the right number of clusters. (i) \emph{Constrain} $g_{\max}$ to the expected number of modules. (ii) \emph{Optimize a penalized correlation criterion} (\texttt{loglik\_aic} or \texttt{loglik\_bic},
 Eq~\eqref{eq:loglikic}) as a single objective under a loose $g_{\max}$; this
 selects $K$ within correlation space and is our recommended default when $K$ is
-unknown. Equivalently, one can scan $g_{\max}$ with \texttt{loglik} and pick the
+unknown, although on real data it tends to use all the modules $g_{\max}$ allows (Results). Equivalently, one can scan $g_{\max}$ with \texttt{loglik} and pick the
 $K$ that minimizes Eq~\eqref{eq:loglikic}. (iii) \emph{Explore an explicit
 trade-off} by optimizing \texttt{loglik} jointly with a parsimony target under
 NSGA-II and reading the knee of the Pareto front; pairing with the geometric
@@ -296,7 +300,7 @@ Eq~\eqref{eq:loglik} enters a module only through the sum of absolute
 correlations inside it. Every within-module pair is therefore exchangeable: only
 the \emph{mean} within-module $\lvert r\rvert$ matters, not how it is distributed
 across members. That is precisely the equal-magnitude $\pm$ loading assumption,
-and it is restrictive in two ways that matter biologically---members of a real
+and it is restrictive in two ways that matter biologically: members of a real
 module respond to their regulator with different strengths, and a module may
 answer to more than one regulator. Relaxing both gives a strictly more general
 model, of which Eq~\eqref{eq:loglik} is a constrained special case; whether the
@@ -332,7 +336,7 @@ model charges one parameter per module regardless of size. Summing $p_m$ into th
 usual AIC/BIC penalties therefore yields criteria that are comparable
 \emph{across ranks}, so $q$ need not be fixed by the user: we run the optimizer
 once per candidate rank and keep the fit minimizing BIC. We use BIC rather than
-AIC throughout, because AIC selects one rank too many (\nameref{AppendixA}).
+AIC throughout, because AIC selects one rank too many (\nameref{S1_Appendix}).
 
 \emph{Relationship between the two objectives.} Eq~\eqref{eq:factorblock} at
 $q=1$ with the loadings constrained to a common magnitude,
@@ -343,9 +347,9 @@ Eq~\eqref{eq:loglik} can work with $\lvert\mathbf{R}\rvert$ and a single
 per-module coherence parameter. The two are therefore not competing objectives
 but nested models, and Eq~\eqref{eq:loglik} is the fast, strongly constrained
 member of the family: it requires no rank selection and is dramatically cheaper
-in practice---on real compendia we measured the factor procedure at 20 to 110
+in practice (on real compendia we measured the factor procedure at \SaelensCostRatioMin{} to \SaelensCostRatioMax{}
 times the cost of the constrained criterion, because real correlation structure
-yields more modules and a higher selected rank than synthetic designs do---at the
+yields more modules and a higher selected rank than synthetic designs do) at the
 price of the two assumptions above. We report both throughout, and quantify what
 the constraint costs and what relaxing it buys.
 
@@ -357,11 +361,11 @@ skipped rather than allowed to dominate the run.
 
 \subsection*{Competing methods and the fairness protocol}
 \label{sec:baselines}
-Because our central question is comparative, every competitor is given the most
-favourable setting we can construct. Methods that accept a cluster count---
-k-means, spectral clustering~\cite{NgJordanWeiss2002} on the affinity
+Because our central question is comparative, in the noise sweep and the misspecification
+study every competitor is given the most favorable setting we can construct. Methods that accept a cluster count
+(k-means, spectral clustering~\cite{NgJordanWeiss2002} on the affinity
 $\lvert\mathbf{R}\rvert^{\beta}$, and agglomerative clustering on
-$1-\lvert\mathbf{R}\rvert$---are handed the true $K$. Leiden~\cite{Traag2019} and
+$1-\lvert\mathbf{R}\rvert$) are handed the true $K$. Leiden~\cite{Traag2019} and
 Louvain~\cite{Blondel2008} take a resolution rather than a cluster count, and
 Markov clustering~\cite{VanDongen2008} an inflation parameter; for the known-$K$
 comparison we bisect these parameters until each method returns exactly $K$
@@ -381,9 +385,23 @@ chosen by \texttt{pickSoftThreshold}, topological overlap, dynamic hybrid tree
 cut~\cite{LangfelderHorvath2008DynamicTreeCut}), which is what a practitioner
 following the tutorial obtains. The \emph{oracle-tuned} arm reports the best
 result over a grid of soft-thresholding powers and minimum module sizes,
-\emph{scored against the ground truth}---an advantage no real user has. We
-compare against the oracle arm so that no margin we report can be attributed to
-unlucky WGCNA hyper-parameters.
+\emph{scored against the ground truth}, an advantage no real user has. We
+compare against the oracle arm so that no margin we report on synthetic data can be
+attributed to unlucky WGCNA hyper-parameters. The grid covers powers 1, 2, 3, 4, 6,
+8 and 12 and minimum module sizes 5, 10 and 20; the misspecification study uses powers
+up to 6 and sizes 5 and 10.
+
+The curated-module benchmark has no true $K$ to hand out, so we run it twice. In the
+first comparison every method chooses its own module count, as a user would run it:
+\tool{} with \texttt{loglik\_aic} and $g_{\max}=\MatchGMax{}$, Leiden at its default
+resolution, WGCNA at its default settings, and average-linkage clustering cut by the
+same penalized criterion as \tool{}. Spectral clustering cannot choose a count and
+receives \tool{}'s. In the second, every method that accepts or can be bisected to a
+module count is asked for the same one, $K\in\{5,10,15,20,30\}$, with \tool{}
+optimizing \texttt{loglik}. WGCNA accepts no count, so it is represented by its oracle-tuned arm, chosen per dataset
+by its score against the curated modules. Finally, each \tool{} partition is
+compared with \MatchNPerm{} random partitions that have the same module sizes, and the
+\texttt{loglik\_aic} partition with \MatchPDraws{}, from which we take a one-sided permutation $p$-value.
 
 \subsection*{Data-generating processes that violate the model}
 \label{sec:misspec}
@@ -409,6 +427,10 @@ within- minus between-module absolute-correlation contrast is comparable across
 processes; we report that contrast alongside every result, because a generator
 whose contrast has collapsed cannot discriminate between methods.
 
+To separate a wrong model from too few samples, we also fit the constrained objective
+to the one-factor, multi-factor and hub-and-spoke processes with 50, 200 and 1000
+samples (\MoreSeeds{} datasets each, $\sigma=1.5$).
+
 \subsection*{Benchmark datasets and evaluation}
 We evaluate on synthetic designs with planted modules, on the misspecified processes described above, on Iris, on real expression compendia with curated modules, and on a clinical RNA-seq dataset.
 
@@ -430,9 +452,9 @@ rather than correlational, and we use it to show that the same engine, driven by
 geometric targets, faithfully optimizes those indices on data outside the
 co-expression regime.
 
-\emph{Curated-module benchmark.} For real data with ground truth we use an established module-detection benchmark~\cite{Saelens2018}, from which we take \SaelensNDatasets{} expression compendia spanning three organisms---\emph{E. coli} (COLOMBOS, PRECISE2), yeast (GPL2529, DREAM5) and human (TCGA, GTEx)---with module definitions derived from regulatory networks: RegulonDB regulons for \emph{E. coli}, MacIsaac and Sisima regulons for yeast, and regulatory circuits for human. We analyse the \SaelensNTop{} most variable genes of each compendium, intersect the known modules with that gene set, and discard known modules left with fewer than five genes or spanning more than a quarter of the analysed genes. The human regulatory circuits are published at nine stringency thresholds; we use the most stringent, because at permissive thresholds a single ``module'' spans a quarter of the transcriptome. Regulons overlap and do not cover every gene, so partitions are scored not by ARI but by the benchmark's own recovery and relevance measures (Results).
+\emph{Curated-module benchmark.} For real data with ground truth we use an established module-detection benchmark~\cite{Saelens2018}, from which we take \SaelensNDatasets{} expression compendia spanning three organisms, \emph{E. coli} (COLOMBOS, PRECISE2), yeast (GPL2529, DREAM5) and human (TCGA, GTEx), with module definitions derived from regulatory networks: RegulonDB regulons for \emph{E. coli}, MacIsaac and Sisima regulons for yeast, and regulatory circuits for human. We analyze the \SaelensNTop{} most variable genes of each compendium, intersect the known modules with that gene set, and discard known modules left with fewer than five genes or spanning more than a quarter of the analyzed genes. The human regulatory circuits are published at nine stringency thresholds; we use the most stringent, because at permissive thresholds a single ``module'' spans a quarter of the transcriptome. Regulons overlap and do not cover every gene, so partitions are scored not by ARI but by the benchmark's own recovery and relevance measures (Results).
 
-\emph{Clinical RNA-seq data.} We also analyse GSE183947~\cite{Zhang2021}, a breast-cancer RNA-seq dataset of \EmpSamples{} samples (30 tumours and 30 patient-matched adjacent-normal tissues) with \EmpFullGenes{} genes quantified as FPKM. After $\log_2$ transformation every method is applied to the \EmpCompNTop{} most variable genes, and the partitions are scored by within-module coherence; by the fraction of modules with Gene Ontology Biological Process over-representation (Enrichr, with the analysed genes as background); by whether module eigengenes separate tumour from normal tissue (Welch $t$-test, Benjamini--Hochberg); and by split-half reproducibility, in which the samples are divided in half within each tissue type, each half is clustered independently and the two partitions are compared by ARI. None of these criteria uses the tissue label to fit anything.
+\emph{Clinical RNA-seq data.} We also analyze GSE183947~\cite{Zhang2021}, a breast-cancer RNA-seq dataset of \EmpSamples{} samples (30 tumors and 30 patient-matched adjacent-normal tissues) with \EmpFullGenes{} genes quantified as FPKM. After $\log_2$ transformation every method is applied to the \EmpCompNTop{} most variable genes, and the partitions are scored by within-module coherence; by the fraction of modules with Gene Ontology Biological Process over-representation (Enrichr, with the analyzed genes as background); by whether module eigengenes separate tumor from normal tissue (Welch $t$-test, Benjamini--Hochberg); and by split-half reproducibility, in which the samples are divided in half within each tissue type, each half is clustered independently and the two partitions are compared by ARI. None of these criteria uses the tissue label to fit anything.
 
 \emph{Comparative benchmark.} To test whether globally optimizing the block
 likelihood improves on the alternatives a practitioner would otherwise use, we
@@ -444,9 +466,11 @@ ablation isolating its contribution); agglomerative clustering on
 $1-\lvert\mathbf{R}\rvert$ with average and with complete linkage, cut at the
 true $k$; k-means; spectral clustering; Leiden; Louvain; Markov clustering; and
 WGCNA in both its default and oracle-tuned arms, under the fairness protocol
-described above. We also evaluate model selection with $k$ unknown---where every
-method runs free, with no ground-truth $k$ and no oracle tuning---and robustness
-to unstructured ``noise'' genes that belong to no module. Because every method
+described above. We also evaluate model selection with $k$ unknown, where every
+method runs free, with no ground-truth $k$ and no oracle tuning, and robustness
+to 40 unstructured ``noise'' genes that belong to no module. In the latter every method again chooses
+its own number of modules, \tool{} and the agglomerative cut under a bound of nine, and WGCNA is
+reported both at its defaults and tuned against the truth. Because every method
 sees the same datasets, comparisons are paired, and we test them with the
 Wilcoxon signed-rank test across the \NSeeds{} replicates rather than comparing
 marginal means.
@@ -455,18 +479,70 @@ marginal means.
 at $200$, $500$, $1000$, $2000$ and $\ScaleMaxGenes{}$ genes with ten modules,
 three replicates per size, on the same hardware and with identical GA settings.
 
-We use the adjusted Rand index (ARI)~\cite{HubertArabie1985}; for the single-dataset summaries we also report Hungarian-matched accuracy. Results are reported as mean $\pm$ SD over the random datasets. All code to reproduce the experiments, figures, and tables is provided with the package.
+We use the adjusted Rand index (ARI)~\cite{HubertArabie1985}; for the single-dataset summaries we also report Hungarian-matched accuracy. Results are reported as mean $\pm$ SD over the random datasets. 
+
+\subsection*{Code and data}
+\tool{} is released under the MIT license at
+\url{https://github.com/luismadrigal98/GCM-MRK}, with installation and usage
+instructions, tests, and one script per analysis in \texttt{paper/experiments/}. The
+version used here is archived on Zenodo (\url{https://doi.org/10.5281/zenodo.22848121}).
+\confirm{replace with the DOI of a new release: 22848121 predates the scripts added for this
+version.}
+The breast-cancer dataset is GSE183947 in the NCBI Gene Expression Omnibus, and the
+expression compendia and curated modules are on Zenodo
+(\url{https://doi.org/10.5281/zenodo.5532578}). The values behind every figure and table
+are in \nameref{S1_Data}.
+
+\subsection*{Statistical analysis}
+Methods are compared on the same datasets, so all tests are paired and two-sided,
+at a significance level of $0.05$. For the replicated synthetic benchmarks
+(\NSeeds{} datasets, or \MisspecSeeds{} per process in the misspecification
+study) we use the Wilcoxon signed-rank test on per-dataset scores. Where one
+\tool{} variant is tested against every competitor in an experiment, we report the
+largest Holm-corrected $p$-value of that family; all other $p$-values are
+uncorrected and refer to the single comparison named. On the curated-module
+benchmark the replicates are the \SaelensNDatasets{} compendia, and we use the exact sign
+test. With six datasets the smallest two-sided $p$-value that test can return is
+$\SaelensLeidenP{}$, so none of those comparisons would survive correction for the
+number of methods, and we read them as descriptive. Module eigengenes are
+compared between tissues with Welch's $t$-test and Benjamini--Hochberg correction
+across modules. Analyses were run in Python 3.12.3 with SciPy 1.18.1.
 
 \subsection*{Use of generative AI tools}
-Generative AI was used in this work under the authors' direction. The tool was
-Claude Opus 5 (model identifier \texttt{claude-opus-5}; Anthropic;
-\url{https://www.anthropic.com/claude}), accessed through Claude Code,
-Anthropic's agentic coding tool (version 2.1, most recently 2.1.170;
-\url{https://claude.com/claude-code}), between July and September 2026. It was
-used to (i) assist with the documentation of code and refactor software for organization; (ii) audit analyses and methodological decisions,
-including the benchmark design and the factor block model, which the authors
-evaluated before adopting; (iii) revise manuscript text; and (iv) check
-citations formating for LaTeX compilation.
+% DRAFT for approval by LJMR (and JKK).
+The idea of evolving partitions with a genetic algorithm under a correlation
+criterion, and its first implementation, are the authors' own; that code, from
+2024, is kept in the repository's history. From August 2026 we used a generative AI
+assistant, Claude (Anthropic), through its coding tool Claude Code (versions
+2.1.247--2.1.271 and 2.1.358, \url{https://claude.com/claude-code}). The models were Claude Opus 5
+(\texttt{claude-opus-5}) and, briefly, Claude Sonnet 5 (\texttt{claude-sonnet-5})
+in August and September 2026, and Claude Opus 5.6 (\texttt{claude-opus-5-6}) in
+December 2026. \confirm{any other AI tool used at any point, in particular on the
+code, derivation or text in June--July 2026, with its name, version and what it
+did; delete this if none.}
+
+The assistant affected the following parts of the work. (i) \emph{Study design}: it
+proposed the comparison with existing module detectors and its fairness protocol,
+the data-generating processes that violate the model, the curated-module benchmark
+with its control for module count, the test of recovery against sample size, and the
+factor block model with its rank selection. (ii) \emph{Code}: it wrote the scripts for those analyses, the
+implementation of the factor objectives, and the code that produces the figures,
+tables and reported values, and it revised and documented existing code. (iii)
+\emph{Analysis}: it ran those scripts and proposed interpretations of their
+results. (iv) \emph{Text}: it drafted and revised substantial parts of the
+manuscript and checked the references.
+
+The validity of these outputs was evaluated as follows. The method was tested on data with known
+structure and on an external benchmark whose curated modules and scoring were
+defined by others; the package and the benchmark's scoring functions have
+automated tests; the scores, tests and tables are written to the manuscript by scripts
+that can be re-run; and results unfavorable to \tool{} are reported alongside
+favorable ones. The same assistant worked on both the tool and its evaluation, so
+its use is not evidence of an impartial comparison; that rests on the protocol
+above and on the public code. \confirm{what the authors themselves checked, for
+example: ``The authors chose which proposals to adopt, reviewed the analysis code
+and results, and verified the text and references.'' Keep only what is true.} The
+authors take full responsibility for the content.
 
 \section*{Results}
 
@@ -477,8 +553,10 @@ perfectly (ARI $=\EasyLoglikARI{}$; Table~\ref{tab:benchmark}), whereas the k-me
 same true $k$, fails badly (ARI $=\EasyKmeansARI{}$). The gap is diagnostic:
 because module loadings carry random signs, each module contains strongly
 anti-correlated genes that are coherent under the absolute-correlation objective
-but lie far apart in Euclidean space, so k-means splits them. The GA converges
-within the first few dozen generations (Fig~\ref{fig:convergence}). On
+but lie far apart in Euclidean space, so k-means splits them. On a design this
+easy the correlation-aware seeds, once refined by the local search, already
+contain the best partition, and the generations that follow only bring the rest of
+the population to it, within about ten generations (Fig~\ref{fig:convergence}). On
 Synthetic-Hard, where weak separation and higher noise make the problem
 substantially harder, \tool{} still recovers the five modules well
 (ARI $=\HardLoglikARI{}$) while k-means remains poor (ARI $=\HardKmeansARI{}$).
@@ -492,16 +570,13 @@ absolute-correlation structure, which a Euclidean seeder cannot.
 \caption{\textbf{Benchmark results: clusters recovered ($k$), adjusted Rand
 index (ARI), and Hungarian-matched accuracy against ground truth.}}
 \label{tab:benchmark}
-\begin{adjustwidth}{-1.25in}{0in}
-\centering
 \IfFileExists{results/benchmark_table.tex}{\input{results/benchmark_table.tex}}{%
 \begin{tabular}{@{}l@{}}\hline
 \textit{Run experiments/run\_experiments.py to populate this table.}\\\hline
 \end{tabular}}
-\end{adjustwidth}
 \begin{flushleft}
 True $k$ is 3 (Synthetic-Easy, Iris) and 5 (Synthetic-Hard); GSE183947 has no
-ground-truth labelling (ARI/accuracy not applicable). ``known $k$'' fixes
+ground-truth labeling (ARI/accuracy not applicable). ``known $k$'' fixes
 $g_{\max}$ to the true value; ``loose $g_{\max}$'' and ``model sel.'' use a loose
 bound, the latter with a penalized correlation criterion. k-means is given the
 true $k$ and 10 restarts. GA settings as in Methods; fixed random seed.
@@ -511,9 +586,11 @@ true $k$ and 10 restarts. GA settings as in Methods; fixed random seed.
 \begin{figure}[!h]
 \caption{\textbf{Convergence of the genetic algorithm on Synthetic-Easy.}
 Best and population-mean weighted fitness (correlation log-likelihood) across
-generations. The optimizer reaches a high-quality partition within the first few
-dozen generations and the elite fitness is monotone non-decreasing by
-construction.}
+generations. The best fitness is already at its final value in the initial
+population, because the seeded partitions are refined by the local search before
+evolution starts. The population mean reaches the same level within about ten
+generations and then stays just below it, since mutation keeps introducing worse
+partitions.}
 \previewfig{convergence.pdf}
 \label{fig:convergence}
 \end{figure}
@@ -528,7 +605,7 @@ variant delivers it both depend on the noise.
 Driven by the constrained objective of Eq~\eqref{eq:loglik}, \tool{} reaches ARI
 $\MemeticHardARI{}$ at $\sigma=1.5$, ahead of every competitor and significantly
 so under a paired Wilcoxon signed-rank test across the \NSeeds{} shared datasets
-($p<0.001$ against each): $\WgcnaOraHardARI{}$ for oracle-tuned WGCNA,
+($p\StatHardMaxHolm{}$ against each after Holm correction): $\WgcnaOraHardARI{}$ for oracle-tuned WGCNA,
 $\SpectralHardARI{}$ for spectral clustering, $\LeidenHardARI{}$ for Leiden,
 $\LouvainHardARI{}$ for Louvain and $\HierAvgHardARI{}$ for average-linkage
 hierarchical clustering at the true $K$. At lower noise every method except
@@ -536,32 +613,33 @@ k-means and MCL saturates near ARI $1.0$ and the comparison is uninformative.
 
 The one place the constraint costs something here is at the highest noise level:
 at $\sigma=2.0$ the constrained objective falls to $\MemeticExtremeARI{}$ and
-oracle-tuned WGCNA overtakes it (paired difference $-0.11$, $p=1\times10^{-4}$),
+oracle-tuned WGCNA overtakes it (paired difference $\StatExtWgcnaDiff{}$ ARI, $p\StatExtWgcnaP{}$),
 whereas the free-loading model of Eq~\eqref{eq:factorblock} attains
-$\FactorAutoExtremeARI{}$ and restores the lead. That is the expected direction:
+$\FactorAutoExtremeARI{}$ and restores the lead ($+\StatExtFactorWgcnaDiff{}$ over oracle-tuned WGCNA, $p\StatExtFactorWgcnaP{}$). That is the expected direction:
 at high noise the effective loadings of a module's members are most
 heterogeneous, so the equal-loading assumption is least tenable. At $\sigma=1.5$
-the two variants are close ($\FactorAutoHardARI{}$ versus $\MemeticHardARI{}$).
+the two variants are close ($\FactorAutoHardARI{}$ versus $\MemeticHardARI{}$, $p\StatHardFactorP{}$).
 
 Two further points belong with these numbers. First, the margin over the best
-competitor is modest---$0.03$ ARI at $\sigma=1.5$---where the margin over
+competitor is modest, $\StatHardWgcnaDiff{}$ ARI at $\sigma=1.5$, where the margin over
 average-linkage hierarchical clustering, the comparison a reader of the earlier
-GA-clustering literature would expect, is $0.14$. A benchmark restricted to
+GA-clustering literature would expect, is $\StatHardHierDiff{}$. A benchmark restricted to
 agglomerative clustering and k-means would have overstated the advantage roughly
 fourfold, and we report the stronger comparison because it is the honest one.
 Second, the ablation isolating the memetic local search (Fig~\ref{fig:ablation}) is noise-dependent in the
-same way: at $\sigma=1.5$ disabling it costs $0.065$ ARI ($p=2\times10^{-4}$),
-confirming that the hill-climb---which reassigns genes \emph{a posteriori}, a move
-greedy agglomeration cannot make---is responsible for much of the margin, while at
-$\sigma=2.0$ the difference is not significant. Local search is decisive where the
+same way: at $\sigma=1.5$ disabling it costs $\StatAblHardDiff{}$ ARI ($p\StatAblHardP{}$),
+confirming that the hill-climb, which reassigns genes \emph{a posteriori}, a move
+greedy agglomeration cannot make, is responsible for much of the margin, while at
+$\sigma=2.0$ the difference is not significant ($p\StatAblExtP{}$). Local search is decisive where the
 likelihood surface is rugged but still informative, not universally.
 
 A separate observation concerns WGCNA in its default configuration, which
-performs poorly throughout the sweep (ARI $\WgcnaDefHardARI{}$ at $\sigma=1.5$).
-The cause is diagnostic rather than incidental: with a mean within-module
-$\lvert r\rvert$ near $0.29$, \texttt{pickSoftThreshold} selects a power of $8$,
-at which the soft-thresholded adjacency is numerically negligible and the dynamic
-tree cut returns a single grey module. This is a property of scale-free
+loses accuracy quickly along the sweep (ARI $\WgcnaDefEasyARI{}$ at $\sigma=0.7$ and
+$\WgcnaDefHardARI{}$ at $\sigma=1.5$). The cause is its choice of power. At $\sigma=1.5$ the mean
+within-module $\lvert r\rvert$ is $\SweepWithinR{}$ and \texttt{pickSoftThreshold} selects a median
+power of \WgcnaAutoPowerMed{}, which leaves the soft-thresholded adjacency close to zero, and WGCNA places
+all genes in a single group in \WgcnaDefOneGroup{} datasets. The power that works best there never
+exceeds \WgcnaTunedPowerMax{}. This is a property of scale-free
 thresholding on weakly correlated data rather than a deficiency of the method's
 core idea, and it is why we compare against the oracle-tuned arm throughout.
 
@@ -572,13 +650,10 @@ core idea, and it is why we compare against the oracle-tuned arm throughout.
 (ARI, mean $\pm$ SD over \NSeeds{} datasets) on the five-module design across a
 noise sweep, with the number of clusters fixed to the truth or bisected to it.}
 \label{tab:baselines}
-\begin{adjustwidth}{-1.25in}{0in}
-\centering
 \IfFileExists{results/baselines_table.tex}{\input{results/baselines_table.tex}}{%
 \begin{tabular}{@{}l@{}}\hline
 \textit{Run experiments/benchmark\_baselines.py to populate this table.}\\\hline
 \end{tabular}}
-\end{adjustwidth}
 \begin{flushleft}
 Resolution- and inflation-based methods (Leiden, Louvain, MCL) do not accept a
 cluster count; their parameters are bisected until they return the true $K$.
@@ -623,80 +698,118 @@ different assumption (Table~\ref{tab:misspec}, Fig~\ref{fig:misspec}).
 Across the \MisspecTotal{} processes at the discriminating noise level the
 constrained objective leads on \MisspecWins{} and fails on two, and the pattern of
 where it fails is the substantive result. Where modules are driven by a single
-dominant signal it is competitive or better---its own one-factor design
+dominant signal it is competitive or better: its own one-factor design
 $\MisspecOneFacGCM{}$, overlapping modules $\MisspecOverlapGCM{}$,
 negative-binomial counts $\MisspecCountsGCM{}$, network-derived correlation
-$\MisspecNetworkGCM{}$. The counts result is worth emphasizing: replacing the
+$\MisspecNetworkGCM{}$. Only the first of those four leads is statistically resolved against
+the best competitor on that process ($p\StatMisOneFacP{}$; overlapping $p\StatMisOverlapP{}$,
+counts $p\StatMisCountsP{}$, network $p\StatMisNetworkP{}$), so on the other three the
+constrained objective matches the best alternative rather than beating it. The counts result is worth emphasizing: replacing the
 Gaussian with a gamma--Poisson mixture and adding a mean--variance trend does not
 degrade it, so \emph{distributional} misspecification is not what hurts this
 model.
 
-\emph{Structural} misspecification is. On multi-factor modules---where a module
-spans a three-dimensional subspace rather than a single direction---it recovers
+\emph{Structural} misspecification is. On multi-factor modules, where a module
+spans a three-dimensional subspace rather than a single direction, it recovers
 ARI $\MisspecMultiFacGCM{}$ where the best competitor reaches
 $\MisspecMultiFacBest{}$, and on hub-and-spoke modules, whose members carry
 systematically unequal loadings, $\MisspecHubGCM{}$ against $\MisspecHubBest{}$.
 Both are exactly the regimes in which the equal-magnitude, single-factor
 constraint is false.
 
-That these are failures of the model rather than of the search can be shown
-directly. On multi-factor data we evaluated Eq~\eqref{eq:loglik} at the planted
-truth and at the partition \tool{} returns, and found the returned partition
-scores \emph{higher} in \DiagLLMultiWins{} replicates (for example $\DiagLLExampleGCM{}$ against $\DiagLLExampleTruth{}$ at $\sigma=1.0$), while its mean ARI against the truth is only $\DiagLLMultiARI{}$; on hub-and-spoke data the same holds in \DiagLLHubWins{} replicates. The optimizer is
-therefore working correctly and reaching a better optimum of the stated
-objective; it is the objective whose optimum is in the wrong place. A likelihood
-that outscores the ground truth is, in this sense, a sharper diagnostic of
-misspecification than any accuracy metric, because it separates the two failure
-modes that an accuracy drop alone conflates.
+Neither failure is a failure of the search. On multi-factor data we evaluated
+Eq~\eqref{eq:loglik} at the planted truth and at the partition \tool{} returns, and
+the returned partition scored \emph{higher} in \DiagLLMultiWins{} replicates (for
+example $\DiagLLExampleGCM{}$ against $\DiagLLExampleTruth{}$ at $\sigma=1.0$), while its mean
+ARI against the truth was only $\DiagLLMultiARI{}$; on hub-and-spoke data the same held in
+\DiagLLHubWins{} replicates. Nor did the search fall short of the truth in any of the \MoreFits{} fits of
+Table~\ref{tab:moresamples}. A better optimizer would therefore not help.
 
-\begin{sidewaystable}
+That comparison does not by itself show that the model is at fault, because in a
+finite sample the best-scoring partition can beat the true one even when the model is
+correct. It does so here: on the one-factor design, which \tool{}'s model describes exactly,
+the returned partition outscored the truth in \MoreOneFacFewOver{} datasets at 50 samples and
+$\sigma=1.5$. What distinguishes the processes is how many samples they need
+(Table~\ref{tab:moresamples}). With the correct model 200 samples are enough for perfect recovery. At
+the same size hub-and-spoke recovery is $\MoreHubMidARI{}$ and multi-factor recovery only
+$\MoreMultiMidARI{}$, and the latter is still incomplete, at $\MoreMultiManyARI{}$, with 1000. Over this range the cost of the wrong
+constraint is mainly one of efficiency: the objective needs many more samples
+to find the same modules, and at 50 samples it does not find them. Whether multi-factor
+recovery would become complete with still more samples we did not test.
+
+\begin{table}[!ht]
 \centering
 \caption{\textbf{Recovery under model misspecification} (ARI, mean $\pm$ SD over
 \MisspecSeeds{} datasets per process, $\sigma=1.5$). Best method per process in
 bold.}
 \label{tab:misspec}
+\footnotesize\setlength{\tabcolsep}{3pt}%
 \IfFileExists{results/misspec_table_n15.tex}{\input{results/misspec_table_n15.tex}}{%
 \begin{tabular}{@{}l@{}}\hline
 \textit{Run experiments/misspecification.py to populate this table.}\\\hline
 \end{tabular}}
 \begin{flushleft}
-The first column is \tool{}'s own generative model; the remaining five each
-violate one of its assumptions (Methods). Every method receives the number of
+One-factor is \tool{}'s own generative model. The remaining five each violate one
+of its assumptions (Methods): multi-factor modules with continuous loadings,
+hub-and-spoke modules, overlapping modules, negative-binomial counts, and
+network-derived correlation (LFR graph). Every method receives the number of
 modules planted in that dataset.
 \end{flushleft}
-\end{sidewaystable}
+\end{table}
+
+\begin{table}[!ht]
+\centering
+\caption{\textbf{Recovery by the constrained objective as samples accumulate} (ARI, mean
+$\pm$ SD over \MoreSeeds{} datasets, $\sigma=1.5$).}
+\label{tab:moresamples}
+\IfFileExists{results/misspecification_samples_table.tex}{\input{results/misspecification_samples_table.tex}}{%
+\begin{tabular}{@{}l@{}}\hline
+\textit{Run experiments/misspecification\_samples.py to populate this table.}\\\hline
+\end{tabular}}
+\begin{flushleft}
+Five modules, 100 genes; the number of modules is given. The benchmark in
+Table~\ref{tab:misspec} uses 50 samples.
+\end{flushleft}
+\end{table}
 
 \begin{figure}[!h]
 \previewfig{misspecification_n15.pdf}
 \caption{\textbf{The advantage tracks whether modules carry a single dominant
-signal.} Recovery by data-generating process. \tool{} leads where a module is one
-direction in expression space---including when the data are counts rather than
-Gaussian---and falls behind where a module spans several directions
+signal.} Recovery (ARI, mean with SD bars over \MisspecSeeds{} datasets of 50 samples each,
+$\sigma=1.5$) by data-generating process; the values are those of Table~\ref{tab:misspec}. \tool{} leads where a module is one
+direction in expression space, including when the data are counts rather than
+Gaussian, and falls behind where a module spans several directions
 (multi-factor) or where members carry systematically unequal loadings (hub).}
 \label{fig:misspec}
 \end{figure}
 
-\subsection*{Freeing the loadings removes the failure on synthetic data}
+\subsection*{Freeing the loadings improves recovery on synthetic data}
 The diagnosis predicts where relaxing the constraint should help. If the
-constrained model fails because it cannot represent unequal or multi-directional
+constrained model does poorly because it cannot represent unequal or multi-directional
 loadings, the free-loading model of Eq~\eqref{eq:factorblock} should recover the
 loss, and its advantage over the constrained form should be concentrated on
-exactly the two processes where Eq~\eqref{eq:loglik} fails---rather than being a
+exactly the two processes where Eq~\eqref{eq:loglik} fails, rather than being a
 uniform improvement, which would suggest we had simply added capacity.
 
-It does, and by more than repair. With the rank selected from the data by BIC (Methods), multi-factor recovery rises from
+It does. With the rank selected from the data by BIC (Methods), multi-factor recovery rises from
 $\MisspecMultiFacGCM{}$ to $\MisspecMultiFacFactor{}$ and hub-and-spoke recovery
 from $\MisspecHubGCM{}$ to $\MisspecHubFactor{}$. Both figures exceed the best
 competing method on those processes ($\MisspecMultiFacBest{}$ for
 \MisspecMultiFacBestName{} and $\MisspecHubBest{}$ for
 \MisspecHubBestName{} respectively), so relaxing the exchangeability assumption
-converts the framework's two clear failures into leads. On the four processes
+puts \tool{} ahead on the two processes where it had trailed. It does not solve them: hub-and-spoke
+recovery in particular stays far below the $\MisspecOneFacGCM{}$ reached when the constrained
+model is correct. On the four processes
 where the exchangeable objective already led, the factor objective is equal or
-slightly better---one-factor $\MisspecOneFacFactor{}$, overlapping
+slightly better (one-factor $\MisspecOneFacFactor{}$, overlapping
 $\MisspecOverlapFactor{}$, counts $\MisspecCountsFactor{}$, network
-$\MisspecNetworkFactor{}$---so it leads on all \MisspecTotal{} processes at this
+$\MisspecNetworkFactor{}$), so it leads on all \MisspecTotal{} processes at this
 noise level, where the exchangeable objective leads on \MisspecWins{}
-(Table~\ref{tab:misspec}). The same pattern appears in the noise sweep, where the
+(Table~\ref{tab:misspec}). Against the best competitor on each process the factor
+objective's lead is significant on four (one-factor $p\StatMisOneFacFactorP{}$, hub
+$p\StatMisHubFactorP{}$, counts $p\StatMisCountsFactorP{}$, network
+$p\StatMisNetworkFactorP{}$) and not on two (multi-factor $p\StatMisMultiFacFactorP{}$,
+overlapping $p\StatMisOverlapFactorP{}$). The same pattern appears in the noise sweep, where the
 factor objective is the only variant to beat oracle-tuned WGCNA at $\sigma=2.0$.
 
 Rank selection recovers the generating structure without supervision: BIC chooses
@@ -708,7 +821,7 @@ The rank must be selected rather than fixed. Setting $q$ above the number of
 factors actually present is worse than not using the branch at all: at $q=3$ on
 the one-factor design recovery falls from $\DiagOneFacLoglikARI{}$ to $\DiagOneFacQthreeARI{}$, because the surplus
 factors fit noise directions within each block. This is why the size-scaled
-parameter count of Eq~\eqref{eq:factorblock} matters---it is what makes BIC
+parameter count of Eq~\eqref{eq:factorblock} matters: it is what makes BIC
 comparable across ranks and therefore makes automatic selection possible. We
 recommend BIC over AIC here, since at the planted partition AIC selected one rank too many on the three-factor process (correct in \DiagRankAicMultiFac{} datasets, against \DiagRankBicMultiFac{} for BIC).
 
@@ -718,11 +831,11 @@ run, multiplied by the number of candidate ranks; on real compendia the gap is f
 larger, between \SaelensCostRatioMin{} and \SaelensCostRatioMax{} times (Results), because real correlation
 structure yields more modules and a higher selected rank, and on data that genuinely follow the one-factor
 model it offers nothing over Eq~\eqref{eq:loglik}. Its value is that a user who
-has specific reason to expect module members to respond at different strengths, or to several regulators, can test that expectation; on the real compendia analysed below we found no such case.
+has specific reason to expect module members to respond at different strengths, or to several regulators, can test that expectation; on the real compendia analyzed below we found no such case.
 
 \subsection*{Validation on real biological data with curated modules}
 Everything above is measured on data we generated. The misspecification sweep
-mitigates that---those processes deliberately break our own model---but they
+mitigates that, since those processes deliberately break our own model, but they
 remain simulations, and a module detector should be judged on whether it recovers
 modules that biologists have independently curated. We therefore evaluated on an established module-detection benchmark~\cite{Saelens2018}, which pairs real expression
 compendia with module definitions derived from regulatory networks:
@@ -737,43 +850,79 @@ best Jaccard against any known module; and their harmonic mean, F1. Recovery
 alone is maximized by predicting one enormous module and relevance alone by
 predicting many tiny ones, so F1 is the score to read.
 
-Over \SaelensNDatasets{} datasets spanning three organisms
-(Table~\ref{tab:saelens}, Fig~\ref{fig:saelens}), \tool{} driven by the
-constrained criterion attains the best mean F1 of any method,
-$\SaelensLoglikScore{}$, and wins \SaelensLoglikWins{} of the \SaelensNDatasets{}
-datasets outright. Against the graph and agglomerative methods the result is
-clean: it beats Leiden and average-linkage hierarchical clustering on every
-dataset ($\SaelensLeidenBeaten{}$, sign test $p=\SaelensLeidenP{}$; mean F1
-$\SaelensLeidenScore{}$ and $\SaelensHierScore{}$ respectively) and spectral clustering
-on $\SaelensSpectralBeaten{}$. Against WGCNA it does not separate: \tool{} leads
-on $\SaelensWgcnaBeaten{}$ datasets with a mean F1 of $\SaelensLoglikScore{}$ against
-$\SaelensWgcnaScore{}$, a difference that a sign test over six datasets cannot
-distinguish from chance ($p=\SaelensWgcnaP{}$). The defensible claim is therefore
-that \tool{} attains the best mean recovery of curated modules among the methods
-tested, is clearly ahead of the community-detection and agglomerative approaches,
-and is on a par with WGCNA.
+When every method chooses its own module count (Table~\ref{tab:saelens},
+Fig~\ref{fig:saelens}), \tool{} driven by the constrained criterion has the highest
+mean F1, $\SaelensLoglikScore{}$, and the highest score on \SaelensLoglikWins{} of the
+\SaelensNDatasets{} datasets. It scores above Leiden and above average-linkage
+hierarchical clustering on every dataset ($\SaelensLeidenBeaten{}$, sign test
+$p=\SaelensLeidenP{}$, the smallest value six datasets allow; mean F1
+$\SaelensLeidenScore{}$ and $\SaelensHierScore{}$), and above spectral clustering on
+$\SaelensSpectralBeaten{}$. It is not distinguishable from WGCNA at default settings
+($\SaelensWgcnaBeaten{}$ datasets, mean F1 $\SaelensWgcnaScore{}$,
+$p=\SaelensWgcnaP{}$).
+
+That comparison favors \tool{} in two ways, and we measured both. The first is the
+number of modules. On all six compendia \texttt{loglik\_aic} returned
+\MatchAicKMin{} or \MatchAicKMax{} modules under a bound of $g_{\max}=\MatchGMax{}$, so on these data it is
+effectively the bound, and not the criterion, that sets $K$. Leiden and WGCNA at their
+defaults returned fewer, and F1 on this benchmark tends to rise with the number of
+modules. Table~\ref{tab:matchedk} therefore asks every method for the same count. At
+$K=5$ \tool{} scores above Leiden on only \MatchLeidenWinsFive{} of \SaelensNDatasets{}
+datasets; at $K=10$, $15$, $20$ and $30$ it does so on all of them. The lead over Leiden
+is thus not only a matter of module count, but it is smaller than
+Table~\ref{tab:saelens} suggests: at $K=20$ the mean difference is
+$\MatchLeidenDiffTwenty{}$ F1. Over all combinations of dataset and count, \tool{}
+scores above Leiden in \MatchLeidenAllK{}, spectral clustering in \MatchSpectralAllK{},
+average linkage in \MatchHierAllK{} and complete linkage in \MatchHierCompAllK{}. Complete linkage,
+which was not part of the first comparison, matches \tool{} at $K=10$, where each scores higher on
+three datasets.
+
+The second is tuning. When WGCNA's power and minimum module size are chosen per dataset
+by their score against the curated modules, WGCNA scores above \tool{} on
+$\MatchWgcnaOraAhead{}$ datasets (mean F1 $\MatchWgcnaOraScore{}$). This holds on
+$\MatchWgcnaOraOverBestK{}$ even when \tool{} is given the same kind of advantage and its $K$ is chosen
+from the five in Table~\ref{tab:matchedk} by the same score (mean F1 $\MatchGcmBestKScore{}$), although
+WGCNA then has \MatchWgcnaSettings{} settings to choose from and \tool{} five. No user has that information,
+but the result shows that settings exist at which WGCNA recovers these modules better
+than \tool{} does. \tool{} matches WGCNA's defaults and not its potential.
+
+Finally, not every dataset is informative. We compared \tool{}'s F1 with that of \MatchPDraws{}
+random partitions that keep its module sizes. On the four \emph{E. coli} and yeast compendia it is
+above every one of them ($p\le\MatchOtherPMax{}$). On human TCGA it is not
+distinguishable from chance ($\MatchTcgaScore{}$ against a random mean of $\MatchTcgaChance{}$,
+$p=\MatchTcgaP{}$), and on human GTEx it is close to it ($\MatchGtexScore{}$ against
+$\MatchGtexChance{}$, $p=\MatchGtexP{}$). The win recorded for it on TCGA is therefore not evidence of
+recovery, and the one on GTEx is weak evidence at best. The same caution applies to tuned WGCNA's
+higher scores on those two ($\MatchTcgaWgcna{}$ and $\MatchGtexWgcna{}$), which are the best of
+\MatchWgcnaSettings{} settings.
+
+What these data support is limited. The constrained criterion recovers
+curated modules better than Leiden or average linkage at matched module counts of ten
+or more, by small margins; it performs like WGCNA at default settings; and a
+well-tuned WGCNA does better on every dataset.
 
 The free-loading factor model, which led every synthetic process, does not
 transfer. It is worse than the constrained criterion on \SaelensFactorBeaten{} real datasets (sign test $p=\SaelensFactorP{}$; mean F1
 $\SaelensFactorScore{}$ against $\SaelensLoglikScore{}$), never wins one, and also
 trails WGCNA. Taken with the breast-cancer analysis below, where it likewise
 fails to improve on the constrained form, this is consistent evidence across
-seven independent real datasets. We take it at face value: the structures that
-the factor model is built for---modules spanning several latent directions, or
-whose members respond at very different strengths---are ones we can construct in
-simulation and detect there, but they do not appear to characterize these
-compendia at the scale analysed, so the additional free parameters add variance
-without capturing signal. This is a statement about real co-expression data, not
-about the optimizer, and it is the reason we recommend Eq~\eqref{eq:loglik} as
-the default despite the synthetic results.
+seven independent real datasets. There are at least two
+possible explanations. Real modules at this scale may behave like single dominant
+signals, so that the additional parameters fit noise. Or the curated compendia, which
+have \SaelensSamplesMin{} to \SaelensSamplesMax{} samples, may simply be large enough for the constrained objective to
+work even where its assumptions fail, as Table~\ref{tab:moresamples} shows it can; the
+free-loading model would then have little left to gain. Our data do not separate the
+two, although sample size cannot explain the breast-cancer result, which rests on 60
+samples. Either way, the practical conclusion is the same, and it is the reason we recommend
+Eq~\eqref{eq:loglik} as the default despite the synthetic results.
 
-Two caveats bound these numbers. We analysed the \SaelensNTop{} most variable
+Two caveats bound these numbers. We analyzed the \SaelensNTop{} most variable
 genes per dataset rather than whole compendia, because the factor procedure costs
 between \SaelensCostRatioMin{} and \SaelensCostRatioMax{} times more than the constrained criterion at this
 scale and whole-compendium runs with it were not tractable; absolute scores are
-therefore not comparable with those published by Saelens et al., though the
-between-method comparison, which is what we claim, is unaffected. And absolute F1
-is low throughout---from $\SaelensFMin{}$ on human to $\SaelensFMax{}$ on \emph{E. coli}---which
+therefore not comparable with those published by Saelens et al., and the ranking of
+methods could differ on whole compendia. And absolute F1
+is low throughout, from $\SaelensFMin{}$ on human to $\SaelensFMax{}$ on \emph{E. coli}, which
 reflects the genuine difficulty of recovering regulons from expression alone
 rather than a defect of any particular method; the human compendia are the
 hardest for every method tested.
@@ -784,25 +933,42 @@ hardest for every method tested.
 (F1 of recovery and relevance; higher is better). Best method per dataset in
 bold. All methods see the same \SaelensNTop{} most variable genes per dataset.}
 \label{tab:saelens}
-\begin{adjustwidth}{-1.25in}{0in}
-\centering
 \IfFileExists{results/saelens_table.tex}{\input{results/saelens_table.tex}}{%
 \begin{tabular}{@{}l@{}}\hline
 \textit{Run experiments/saelens\_benchmark.py to populate this table.}\\\hline
 \end{tabular}}
-\end{adjustwidth}
 \end{table}
 
 \begin{figure}[!h]
 \previewfig{saelens.pdf}
 \caption{\textbf{Module recovery on real expression compendia with curated
-ground truth.} F1 of recovery and relevance by dataset and method. The
-constrained correlation criterion attains the best mean score and is clearly
-ahead of Leiden, spectral and agglomerative clustering; it is not distinguishable
-from WGCNA. The free-loading factor model, which leads every synthetic process,
-is worse than the constrained form on all six real datasets.}
+ground truth.} F1 of recovery and relevance by dataset and method, with every method
+choosing its own number of modules (spectral clustering is given \tool{}'s). The
+constrained criterion (\texttt{loglik\_aic}) scores above Leiden and average-linkage
+clustering on every dataset and is not distinguishable from WGCNA at default settings.
+The factor model, which leads every synthetic process, is below the constrained form on
+all six. On human TCGA \tool{}'s score is no better than that of random modules of the same sizes, and on GTEx only slightly better. Table~\ref{tab:matchedk}
+repeats the comparison at equal module counts.}
 \label{fig:saelens}
 \end{figure}
+
+\begin{table}[!ht]
+\centering
+\caption{\textbf{Curated-module recovery when every method returns the same number of
+modules} (F1 of recovery and relevance, mean over the \SaelensNDatasets{} compendia).}
+\label{tab:matchedk}
+\IfFileExists{results/saelens_matched_k_table.tex}{\input{results/saelens_matched_k_table.tex}}{%
+\begin{tabular}{@{}l@{}}\hline
+\textit{Run experiments/saelens\_matched\_k.py to populate this table.}\\\hline
+\end{tabular}}
+\begin{flushleft}
+$K$ is the number of modules requested; a method may return one or two fewer. The last
+row is the mean over \MatchNPerm{} random partitions with the same module sizes as
+\tool{}'s. WGCNA does not accept a module count; tuned against the curated modules it
+reaches a mean F1 of $\MatchWgcnaOraScore{}$. Values for each dataset are in
+\nameref{S1_Data}.
+\end{flushleft}
+\end{table}
 
 \subsection*{Selecting the number of clusters without knowing it}
 When only \texttt{loglik} is optimized under a loose $g_{\max}$, the correlation
@@ -821,10 +987,10 @@ $\MemeticSelARI{}$, comfortably better than hierarchical clustering whose cut
 minimizes the same criterion ($\HierSelK{}$ modules, ARI $\HierSelARI{}$;
 Table~\ref{tab:modelsel}), so global optimization does help when the criterion is
 held fixed. Against the community-detection methods, however, the picture is less
-favourable: free-running Leiden at its default resolution recovers
+favorable: free-running Leiden at its default resolution recovers
 $\LeidenSelK{}$ modules at ARI $\LeidenSelARI{}$, statistically indistinguishable
-from \texttt{loglik\_aic} in ARI but substantially closer to the true count
-($\lvert k-5\rvert$ of $0.27$ against $1.73$, $p=2\times10^{-5}$). A resolution
+from \texttt{loglik\_aic} in ARI ($p\StatSelAriP{}$) but substantially closer to the true count
+($\lvert k-5\rvert$ of $\StatSelDevLeiden{}$ against $\StatSelDevGcm{}$, $p\StatSelDevP{}$). A resolution
 default with no explicit model therefore identifies the number of modules more
 reliably than our penalized correlation criterion does, and we do not claim
 otherwise.
@@ -835,7 +1001,7 @@ exchangeable block model has one parameter per module irrespective of size;
 splitting a large module is therefore cheap relative to the likelihood it buys,
 which produces the mild over-segmentation observed. It is natural to expect the
 factor block model of Eq~\eqref{eq:factorblock} to do better, since its parameter
-count grows with module size. It does not---it is substantially worse, selecting
+count grows with module size. It does not: it is substantially worse, selecting
 the largest number of modules permitted in every replicate
 (Table~\ref{tab:modelsel}). The cause is a property of the parameter count that
 is easy to miss. Summing $p_m = n_m q - q(q-1)/2 + 1$ over $k$ modules whose
@@ -860,7 +1026,7 @@ whose priority is recovering the module count itself, rather than optimizing a
 stated correlation criterion, should treat a resolution-based method as a strong
 and much cheaper baseline.
 
-This division of labour suggests a practical recipe, since the two objectives
+This division of labor suggests a practical recipe, since the two objectives
 fail in complementary ways: use the constrained criterion, whose penalty does
 grow with the module count, to choose $K$, then fit the factor model with $K$
 held at that value. Over \TwoStageSeeds{} datasets of the five-module design at
@@ -869,16 +1035,18 @@ $\TwoStageAicARI{}$ for \texttt{loglik\_aic} alone and $\TwoStageLooseARI{}$ for
 the factor model run with a loose $g_{\max}$, and approaches the
 $\TwoStageOracleARI{}$ obtained when the true $K$ is supplied. The residual gap is
 inherited from the first stage, which selects $\TwoStageK{}$ modules on average
-against a truth of five; a better $K$-selection procedure---a resolution-based
-method, for instance---would close it further. We recommend this two-stage
-workflow whenever the module count is unknown. The
+against a truth of five; a better $K$-selection procedure (a resolution-based
+method, for instance) would close it further. This recipe rests on synthetic
+data. On the real compendia its first stage returns about as many modules as $g_{\max}$ allows
+and its second stage lowers the score, so there we recommend neither: use the constrained criterion
+with a deliberate $g_{\max}$. The
 fit--parsimony trade-off is also visible by scanning $g_{\max}$
 (Fig~\ref{fig:modelsel}): \texttt{loglik} rises and plateaus with $k$ while the penalized criteria fall steeply up to the true number of modules and then flatten, reaching their minimum one module above it.
 
 \begin{figure}[!h]
 \caption{\textbf{Model selection on Synthetic-Hard.}
 The raw correlation log-likelihood (left axis) increases monotonically as
-clusters are added---the over-segmentation tendency---while the penalized
+clusters are added (the over-segmentation tendency) while the penalized
 criteria (right axis, lower is better) fall steeply up to the true number of modules and then flatten, reaching their minimum one module above it (vertical line). The horizontal axis is the number of clusters the optimizer returned as $g_{\max}$ was raised; it saturates at six, so larger values do not appear.}
 \previewfig{model_selection.pdf}
 \label{fig:modelsel}
@@ -890,14 +1058,14 @@ against a parsimony target under NSGA-II and returns the full Pareto front
 (Fig~\ref{fig:pareto}). We note that pairing \texttt{loglik} with the
 \emph{geometric} BIC is less effective on these data, because BIC's
 Euclidean-Gaussian assumption conflicts with the absolute-correlation objective
-when modules contain anti-correlated members---which is exactly why the penalized
+when modules contain anti-correlated members, which is exactly why the penalized
 \emph{correlation} criteria are preferable for module selection.
 
 \begin{figure}[!h]
 \caption{\textbf{Fit--parsimony Pareto front on Synthetic-Hard.}
 Each point is a non-dominated partition from a single NSGA-II run optimizing the
 correlation log-likelihood (maximized) against the geometric BIC (minimized);
-colour encodes the number of clusters. The multi-objective mode exposes the
+color encodes the number of clusters. The multi-objective mode exposes the
 trade-off explicitly for interactive exploration.}
 \previewfig{pareto.pdf}
 \label{fig:pareto}
@@ -914,27 +1082,28 @@ trade-off explicitly for interactive exploration.}
 \end{table}
 
 \subsection*{Robustness to unstructured genes}
-Real gene sets contain many genes that belong to no module, and this is where
-\tool{}'s margin is largest and least ambiguous. When the five-module design is
-embedded among unstructured ``noise'' genes and the methods must both find the
-modules and avoid being derailed by the noise, \tool{} retains ARI
-$\NoiseGeneMemeticARI{}$, against $\NoiseGeneHierARI{}$ for hierarchical
-clustering under the same penalized criterion, $\NoiseGeneLeidenARI{}$ for
-free-running Leiden and $\NoiseGeneWgcnaARI{}$ for WGCNA
-(\NSeeds{} datasets; every paired difference $p<10^{-4}$). Unlike the noise-sweep
-margin, which is a few hundredths of ARI, these differences are an order of magnitude larger.
+Real gene sets contain many genes that belong to no module. We added 40 unstructured
+``noise'' genes to the five-module design at $\sigma=1.0$ and let every method choose its own
+number of modules. \tool{} (\texttt{loglik\_aic}) retains ARI
+$\NoiseGeneMemeticARI{}$, against $\NoiseGeneHierCompARI{}$ and $\NoiseGeneHierARI{}$ for
+complete- and average-linkage hierarchical clustering under the same penalized criterion,
+$\NoiseGeneLeidenARI{}$ for Leiden at its default resolution and $\NoiseGeneWgcnaARI{}$ for
+WGCNA at its default settings. Most of the gap to WGCNA is a matter of settings: tuned
+against the truth, WGCNA reaches $\NoiseGeneWgcnaOraARI{}$, and \tool{}'s lead over it is
+$\StatNoiseGeneOraDiff{}$, similar to its lead in the noise sweep (\NSeeds{} datasets; the largest
+Holm-corrected $p$-value of the five comparisons is $p\StatNoiseGeneMaxHolm{}$). What \tool{} offers here
+is that it separates these genes without tuning: raising its bound from 9 to
+\NoiseGeneLooseBound{} leaves ARI at $\NoiseGeneLooseARI{}$, with \NoiseGeneLooseK{} modules on average.
+We did not tune Leiden on this design.
 
 The mechanism is the same likelihood that fails on multi-factor data, working in
-its favour here. Because a module's contribution to Eq~\eqref{eq:loglik} depends
+its favor here. Because a module's contribution to Eq~\eqref{eq:loglik} depends
 on its mean within-module $\lvert r\rvert$, admitting an incoherent gene lowers
 that mean and is penalized; the optimizer consequently isolates unstructured
 genes into their own low-coherence groups rather than distributing them among
 real modules. Greedy linkage, by contrast, must place every gene at some merge
-height and forces them into the nearest module, and WGCNA's grey module absorbs
-them only when the tree cut happens to separate them. For the common practical
-situation in which a gene set has been filtered by variance rather than by
-membership in any known programme, this behaviour is arguably more valuable than
-a small gain in recovery on clean data.
+height and forces them into the nearest module. WGCNA's grey module is meant for such
+genes and holds them well at suitable settings, but not at its defaults on these data.
 
 \subsection*{Scaling to realistic gene counts}
 Co-expression studies routinely cluster thousands of genes, so the practical
@@ -942,16 +1111,16 @@ question is not only whether a global optimizer is more accurate but whether it
 is affordable at that size. We measured runtime and recovery on the modular
 design at $200$ to $\ScaleMaxGenes{}$ genes (Table~\ref{tab:scaling}).
 
-Recovery is unaffected by size (ARI $\ge0.996$ throughout). Runtime at
+\tool{}'s recovery is unaffected by size (ARI $\ge\ScaleMinARI{}$ throughout). Runtime at
 $\ScaleMaxGenes{}$ genes is $\ScaleMaxSeconds{}$~s per dataset, and over the
-$1000$--$\ScaleMaxGenes{}$ range it grows as $n^{\ScaleExponent{}}$---close to
+$1000$--$\ScaleMaxGenes{}$ range it grows as $n^{\ScaleExponent{}}$, close to
 linear, and well below the $O(n^2)$ cost of forming the correlation matrix that
 every correlation-based method must pay. \tool{} is accordingly two to three
 times slower than Leiden and WGCNA at $\ScaleMaxGenes{}$ genes rather than orders
 of magnitude slower.
 
 These timings are for the constrained objective of Eq~\eqref{eq:loglik}, and the
-factor objective is considerably more expensive---not by the constant factor of
+factor objective is considerably more expensive, not by the constant factor of
 three to four that its per-evaluation cost implies, but by between \SaelensCostRatioMin{} and \SaelensCostRatioMax{} times on real data. On the curated compendia the constrained criterion fitted $\SaelensNTop{}$ genes in $\SaelensLoglikSecMin{}$ to $\SaelensLoglikSecMax{}$~s where the factor stage took $\SaelensFactorSecMin{}$ to $\SaelensFactorSecMax{}$~s, because the local search must re-solve an eigendecomposition
 per affected block and real correlation structure yields both more modules and a
 higher selected rank than the synthetic designs do. Together with the recovery
@@ -968,7 +1137,7 @@ by memory for the correlation matrix rather than by the search.
 \begin{table}[!ht]
 \centering
 \caption{\textbf{Runtime scaling} (seconds per dataset, mean of three
-replicates). Recovery is unaffected by size across this range.}
+replicates). \tool{}'s recovery is unaffected by size across this range.}
 \label{tab:scaling}
 \IfFileExists{results/scaling_table.tex}{\input{results/scaling_table.tex}}{%
 \begin{tabular}{@{}l@{}}\hline
@@ -977,8 +1146,8 @@ replicates). Recovery is unaffected by size across this range.}
 \end{table}
 
 \subsection*{Optimizer validation on geometric data: Iris}
-We include Iris not as a recovery benchmark---it is geometric rather than
-correlational, outside the correlation objective's domain---but to verify that
+We include Iris not as a recovery benchmark (it is geometric rather than
+correlational, outside the correlation objective's domain) but to verify that
 the GA is a faithful, competent optimizer of \emph{any} geometric index it is
 given. It is: driven by \texttt{silhouette} it returns a partition with
 silhouette $\IrisGcmrkSil{}$, matching exactly the optimum found by k-means at
@@ -986,7 +1155,7 @@ $k=2$ ($\IrisKmTwoSil{}$), so the optimizer reaches the index's best value rathe
 than a local one.
 
 That this partition has $k=\IrisSilK{}$ rather than three clusters is a property
-of the \emph{index}, not the optimizer: on Iris the three-species labelling has
+of the \emph{index}, not the optimizer: on Iris the three-species labeling has
 silhouette only $\IrisTrueSil{}$, \emph{below} both the two-cluster split
 ($\IrisKmTwoSil{}$) and the best three-cluster k-means partition
 ($\IrisKmThreeSil{}$), because \emph{versicolor} and \emph{virginica} overlap so
@@ -1001,8 +1170,8 @@ geometric index would be the wrong question.
 \begin{figure}[!h]
 \caption{\textbf{Silhouette profile of the Iris clustering recovered by \tool{}.}
 Per-sample silhouette coefficients grouped by recovered cluster; the dashed line
-marks the mean. One cluster is cleanly separated (uniformly high silhouette)
-while the other two overlap, the expected structure for the Iris species.}
+marks the mean. The recovered partition has \IrisSilK{} clusters: one of 50 samples, which is \emph{setosa}, and one of 100, in which
+\emph{versicolor} and \emph{virginica} are merged.}
 \previewfig{iris_silhouette.pdf}
 \label{fig:iris}
 \end{figure}
@@ -1010,32 +1179,31 @@ while the other two overlap, the expected structure for the Iris species.}
 \subsection*{Empirical co-expression modules: breast cancer}
 We applied every method to the \EmpCompNTop{} most variable genes of
 GSE183947~\cite{Zhang2021}, a breast-cancer RNA-seq dataset of \EmpSamples{}
-samples (30 tumours and 30 patient-matched adjacent-normal tissues), and scored
-the resulting partitions by four criteria, none of which uses the tumour label to
+samples (30 tumors and 30 patient-matched adjacent-normal tissues), and scored
+the resulting partitions by four criteria, none of which uses the tumor label to
 fit anything (Table~\ref{tab:empcomp}, Fig~\ref{fig:empcomp}).
 
-The first criterion is the one the earlier literature, and an earlier version of
-this manuscript, relied on: whether module eigengenes separate tumour from normal
+The first criterion is one the earlier literature relies on: whether module eigengenes separate tumor from normal
 tissue. It does not discriminate between methods. Every method produces modules
 whose eigengenes differ significantly between tissue types
 (Benjamini--Hochberg $q<0.05$; Fig~\ref{fig:empirical}), which is unsurprising given that the
-tumour/normal contrast dominates variation in this dataset; almost any partition
+tumor/normal contrast dominates variation in this dataset; almost any partition
 of its most variable genes will recover some of it. We report this criterion for
 continuity with the literature while noting that it is close to unfalsifiable and
 should not be used to argue that one module detector is better than another.
 
-The remaining three criteria are more informative, and they do not favour any
+The remaining three criteria are more informative, and they do not favor any
 method decisively. Modules from \tool{} are as coherent as those from the
 alternatives (median within-module $\lvert r\rvert$ $\EmpCompLoglikCoh{}$ for the
 constrained objective and $\EmpCompFactorCoh{}$ for the factor model, against
 $\EmpCompWgcnaCoh{}$ for WGCNA and $\EmpCompLeidenCoh{}$ for Leiden), though this
-comparison slightly favours \tool{} by construction, since coherence is close to
-what the constrained objective maximizes. On functional enrichment---the
+comparison slightly favors \tool{} by construction, since coherence is close to
+what the constrained objective maximizes. On functional enrichment (the
 criterion that asks whether a module corresponds to a recognizable biological
-programme---\tool{} enriches $\EmpCompLoglikEnr{}$ of $\EmpCompLoglikTested{}$
+program), \tool{} enriches $\EmpCompLoglikEnr{}$ of $\EmpCompLoglikTested{}$
 tested modules against $\EmpCompLeidenEnr{}$ of $\EmpCompLeidenTested{}$ for
 Leiden and $\EmpCompWgcnaEnr{}$ of $\EmpCompWgcnaTested{}$ for WGCNA. The
-proportions favour \tool{}, but the counts are small enough that we draw no
+proportions favor \tool{}, but the counts are small enough that we draw no
 conclusion from them.
 
 Reproducibility is the criterion on which \tool{} does not lead. Splitting the
@@ -1045,18 +1213,17 @@ against $\EmpCompLoglikSplit{}$ and $\EmpCompFactorSplit{}$ for the two \tool{}
 variants. That comparison is confounded, because \tool{} selects
 $\EmpCompLoglikK{}$ modules here where Leiden selects $\EmpCompLeidenK{}$, and
 agreement measured on finer partitions is systematically lower; but the confound
-does not favour us, and the honest summary is that \tool{}'s modules are not more
+does not favor us, and the honest summary is that \tool{}'s modules are not more
 stable than a resolution-based method's on this dataset. That \tool{} selects
 roughly three times as many modules as Leiden is itself consistent with the
 over-segmentation of the penalized correlation criterion documented above.
 
 Two further observations deserve recording. First, the factor model does
 \emph{not} outperform the constrained objective here, on any of the four
-criteria, despite leading on every synthetic process---the same pattern seen on
+criteria, despite leading on every synthetic process, the same pattern seen on
 all \SaelensNDatasets{} datasets of the curated benchmark above. Across the seven
-real datasets analysed in this paper the free-loading model never once improves on
-the constrained one, which we take as evidence that modules in real compendia at
-this scale behave as single-signal structures. Second,
+real datasets analyzed in this paper the free-loading model never once improves on
+the constrained one. Second,
 the absolute reproducibility of \emph{every} method is low
 ($\text{ARI} \le \EmpCompLeidenSplit{}$), which is a statement about the dataset
 rather than the methods: with 30 samples per half, module structure among
@@ -1071,33 +1238,30 @@ open item for this line of work.
 same \EmpCompNTop{} most variable genes. ``assigned'' is the fraction of genes
 placed in a module (WGCNA leaves some in its grey module); ``GO-enriched
 modules'' counts modules with at least one \EmpCompLibrary{} term at adjusted
-$p<0.05$ against the analysed gene set as background; ``split-half ARI'' compares
+$p<0.05$ against the analyzed gene set as background; ``split-half ARI'' compares
 partitions fitted independently to two halves of the samples.}
 \label{tab:empcomp}
-\begin{adjustwidth}{-1.25in}{0in}
-\centering
 \IfFileExists{results/empirical_comparison.tex}{\input{results/empirical_comparison.tex}}{%
 \begin{tabular}{@{}l@{}}\hline
 \textit{Run experiments/empirical\_comparison.py to populate this table.}\\\hline
 \end{tabular}}
-\end{adjustwidth}
 \end{table}
 
 \begin{figure}[!h]
 \previewfig{empirical_comparison.pdf}
 \caption{\textbf{No method dominates on real data.} Median within-module
 correlation, fraction of modules with significant GO enrichment, and split-half
-reproducibility for each method on GSE183947. \tool{} (dark bars) leads on
+reproducibility for each method on GSE183947. \tool{} (\texttt{loglik\_aic}, blue bars) leads on
 coherence and enrichment fraction and trails on reproducibility; none of the
 differences is large relative to what a single dataset of this size can resolve.}
 \label{fig:empcomp}
 \end{figure}
 
 \begin{figure}[!h]
-\caption{\textbf{Module eigengenes separate tumour from normal tissue.}
+\caption{\textbf{Module eigengenes separate tumor from normal tissue.}
 Eigengene distributions (leading principal component of each module's expression
 across the \EmpSamples{} samples) for the \tool{} modules most associated with
-phenotype, split by tumour (T) and patient-matched normal (N) tissue; asterisks
+phenotype, split by tumor (T) and patient-matched normal (N) tissue; asterisks
 mark modules with a significant contrast (Benjamini--Hochberg $q<0.05$). Every
 method tested produces such modules, so this figure illustrates the output rather
 than discriminating between methods.}
@@ -1106,38 +1270,38 @@ than discriminating between methods.}
 \end{figure}
 
 \subsection*{Visualizing cluster structure in reduced dimensions}
-To provide visual confirmation that the recovered modules occupy distinct regions
-of the space in which the objective operates, we embed each clustering result
-into two dimensions using PCA and correlation MDS
-($1 - \lvert\mathbf{R}\rvert$; see Methods).  On Synthetic-Easy the three
-recovered modules form well-separated clouds in both embeddings
-(Fig~\ref{fig:dimred_synth}), consistent with the perfect ARI.  On
-Synthetic-Hard, where noise and unequal module sizes degrade separation, PCA
-shows considerable overlap because co-expressed but anti-correlated genes are
-geometrically distant; the correlation MDS, which measures distance in the
-same absolute-correlation space as the objective, reveals clearer module
-boundaries.  For the empirical breast-cancer data, the correlation-MDS
-embedding of the \EmpKmodules{} modules shows that even on real gene expression
-data the recovered modules occupy coherent, distinguishable regions of
-correlation space (Fig~\ref{fig:dimred_emp}).  These visualizations are produced
-automatically by the software and are available to users for any dataset.
+To let users inspect a partition by eye, \tool{} embeds it in two dimensions using
+PCA and correlation MDS ($1 - \lvert\mathbf{R}\rvert$; see Methods). On
+Synthetic-Easy the two views differ in an instructive way
+(Fig~\ref{fig:dimred_synth}). In PCA each module splits into two opposite clouds,
+because its positively and negatively loaded genes are anti-correlated and so lie
+far apart in Euclidean space, and the module centroids fall together near the
+origin. Correlation MDS measures distance in the same absolute-correlation space
+as the objective, and there each module is a single compact cloud, well separated
+from the others. For the breast-cancer data the picture is less clear
+(Fig~\ref{fig:dimred_emp}): some of the \EmpKmodules{} modules occupy their own region
+of the correlation-MDS plane, but many overlap, as expected when \EmpKmodules{}
+modules of real data are projected onto two dimensions. These plots are an aid to
+inspection and not evidence that a partition is correct.
 
 \begin{figure}[!h]
 \caption{\textbf{Dimensionality-reduction visualization of synthetic
-clustering.} Recovered modules projected into two dimensions by PCA (left) and
-correlation MDS (right) on Synthetic-Easy.  Diamonds mark cluster centroids.
-The correlation-MDS embedding uses the distance space native to the
-correlation objective and shows clean separation.}
+clustering.} Modules recovered on Synthetic-Easy, projected into two dimensions by
+(a) PCA and (b) correlation MDS. Each point is a gene, colored by recovered module
+(C1--C3) and with a marker shape for each planted module; diamonds mark cluster
+centroids. In (a) the anti-correlated halves of each module lie on opposite sides
+of the origin; in (b), which uses the distance native to the correlation
+objective, each module forms one compact cloud.}
 \previewfig{dimred_synthetic_easy.pdf}
 \label{fig:dimred_synth}
 \end{figure}
 
 \begin{figure}[!h]
 \caption{\textbf{Dimensionality-reduction visualization of empirical modules.}
-The \EmpKmodules{} co-expression modules recovered from GSE183947 projected into
-two dimensions by PCA (left) and correlation MDS (right).  Module boundaries are
-more distinct in the correlation distance space, confirming that the objective
-captures structure beyond what Euclidean geometry reveals.}
+The \EmpKmodules{} co-expression modules recovered from GSE183947, projected into
+two dimensions by (a) PCA and (b) correlation MDS. Each point is a gene, colored by
+module (C1--C\EmpKmodules{}); diamonds mark cluster centroids. Some modules occupy their own
+region in (b), but many overlap in two dimensions.}
 \previewfig{dimred_empirical.pdf}
 \label{fig:dimred_emp}
 \end{figure}
@@ -1151,8 +1315,8 @@ is that it can be tested rather than assumed. The correlation criterion the fiel
 already uses is not a heuristic: it is, up to a constant and the sample-size
 factor, the profile log-likelihood of a block-diagonal one-factor Gaussian in
 which each module is driven by a single regulator with equal-magnitude $\pm$
-loadings \cite{bartholomew2011} (\nameref{AppendixA}). Writing it that way makes
-two constraints visible---one factor, equal magnitudes---and both can be relaxed
+loadings \cite{bartholomew2011} (\nameref{S1_Appendix}). Writing it that way makes
+two constraints visible, one factor and equal magnitudes, and both can be relaxed
 within the same family. Whether to relax them is then an empirical question
 rather than a matter of taste, and our answer is split. On synthetic data the
 free-loading model of Eq~\eqref{eq:factorblock} is at least as good as the
@@ -1164,13 +1328,12 @@ factor model where there is specific reason to think module members respond at
 very different strengths or to several regulators, which is a situation we can construct
 and detect in simulation but did not find in seven real datasets.
 
-We think the negative transfer is itself worth reporting. The obvious reading is
-that our generators overstate how often real modules are multi-directional: a
-regulon at the scale of a few hundred variable genes appears to behave much like
-a single dominant signal, so the extra loadings fit noise rather than structure.
-That is a claim about co-expression data, not about the optimizer, and it is
-testable by anyone who finds a compendium where the factor model does win. It
-also cautions against a common inference in methods papers, that a model which
+We think the negative transfer is itself worth reporting. One reading is that our
+generators overstate how often real modules are multi-directional, so that the extra
+loadings fit noise rather than structure. Another is that the compendia have hundreds
+to thousands of samples, and with that many the constrained objective copes with
+structures that defeat it at 50. Either is testable, by finding a compendium where the factor model
+does win or by subsampling a large one. The result also cautions against a common inference in methods papers, that a model which
 dominates on simulations designed to exercise it will dominate in application.
 
 The likelihood footing also explains why pairing
@@ -1185,30 +1348,32 @@ once it merges two genes it can never separate them. Our replicated benchmark
 shows that hybridizing the GA with a memetic local search, which reassigns genes
 after the fact, surpasses hierarchical clustering and every contemporary
 alternative we tested at moderate noise. We are deliberate about the size of that
-claim. Measured against agglomerative clustering alone the margin is $0.14$ ARI;
-measured against oracle-tuned WGCNA, the strongest competitor, it is $0.03$, and
-at $\sigma=2.0$ it overtakes the constrained objective, though not the factor variant.
+claim. Measured against agglomerative clustering alone the margin is $\StatHardHierDiff{}$ ARI;
+measured against oracle-tuned WGCNA, the strongest competitor, it is $\StatHardWgcnaDiff{}$, and
+at $\sigma=2.0$ WGCNA overtakes the constrained objective, though not the factor variant.
 
 The second contribution is a negative one that we think is more useful than
-another favourable table. By generating data from processes the model does not
-assume, we found two structural regimes---modules spanning several latent factors,
-and modules whose members carry systematically unequal loadings---in which
-maximizing the correlation likelihood moves away from the true partition. That
-this is misspecification rather than search failure is directly demonstrable: the
-optimizer returns partitions of higher likelihood than the ground truth. The
-diagnostic generalizes beyond this method. Any model-based clustering procedure
-can be interrogated the same way, by evaluating its own objective at a trusted
-reference partition; an objective that outscores the truth is misspecified for
-those data, and no amount of better search will help. Notably, distributional
+another favorable table. By generating data from processes the model does not
+assume, we found two structural regimes (modules spanning several latent factors,
+and modules whose members carry systematically unequal loadings) in which
+maximizing the correlation likelihood recovers the true partition poorly at 50
+samples. Evaluating the objective at the planted partition shows that the search is not
+to blame, since the optimizer returns partitions of higher likelihood than the ground
+truth. That check is useful for any model-based clustering procedure, but it has a
+limit that is easy to miss: in small samples the optimum can outscore the truth
+under the correct model too, as it did here. It rules out a poor search and does not, alone,
+convict the model. Repeating the fit with more samples does separate the two, and here
+it showed that the wrong constraint mostly slows recovery down: hub-and-spoke modules
+are recovered fully with 1000 samples and multi-factor modules almost so. Notably, distributional
 misspecification (non-Gaussian counts with a mean--variance trend) did not
 degrade performance, which suggests that practitioners should worry more about
-whether their modules are single-signal than about whether their data are normal.
+whether their modules are single-signal, particularly when samples are few, than about whether their data are normal.
 
 The third contribution follows from the second. Because the failure is
 attributable to a specific assumption (exchangeability of module members) it
-can be repaired by relaxing that assumption rather than abandoning the framework.
-The rank-$q$ free-loading block model does not merely recover the lost accuracy:
-with the rank selected from the data it leads every synthetic process we tested, including the two the exchangeable objective fails on, and it is the only variant that beats oracle-tuned WGCNA at the highest noise level---though, as the curated benchmark showed, none of this carries over to real compendia. Because its parameter count
+can be reduced by relaxing that assumption rather than abandoning the framework.
+The rank-$q$ free-loading block model recovers part of the lost accuracy without more samples:
+with the rank selected from the data it has the highest mean recovery on every synthetic process we tested, although hub-and-spoke modules remain hard ($\MisspecHubFactor{}$ ARI), and it is the only variant that beats oracle-tuned WGCNA at the highest noise level, though, as the curated benchmark showed, none of this carries over to real compendia. Because its parameter count
 scales with module size, its information criteria are comparable across ranks, so
 the rank is selected without supervision. It does not, however, help with
 selecting the number of modules: as Eq~\eqref{eq:factorparams} shows, its
@@ -1217,12 +1382,23 @@ criterion that selects the rank so successfully cannot also select $K$. The two
 selection problems are not solved by the same penalty, and we recommend the
 factor objective only where $K$ is known or bounded.
 
-Limits remain, and two deserve emphasis. First, our penalized correlation
+Limits remain, and four deserve emphasis. First, our penalized correlation
 criterion is not the best available way to choose the number of modules: a
 resolution-based community detector with no explicit model recovers the module
-count more reliably. The contribution here is a principled criterion within a
-likelihood framework, not a state-of-the-art model-selection procedure. Second,
-scaling is bounded by the $O(n^2)$ correlation matrix rather than by the search,
+count more reliably on synthetic data, and on the real compendia our criterion returned as many
+modules as $g_{\max}$ allowed, or one fewer. Users should therefore treat $g_{\max}$ as a choice that
+affects the result and not as a loose safeguard. The contribution here is a
+criterion with an explicit likelihood, not a state-of-the-art model-selection procedure.
+Second, the evidence from real data is modest: six compendia, on two of which
+\tool{} scores at or close to the level of random partitions, reduced to their \SaelensNTop{} most variable genes, on which \tool{}'s lead over Leiden
+narrows at equal module counts and WGCNA has settings that outperform it on every one. We also
+compared only methods that assign each gene to at most one module. The authors of the benchmark found
+that decomposition methods, which allow modules to overlap, performed best on
+it~\cite{Saelens2018}; we did not run them, so our results say nothing about how
+\tool{} compares with that class. Third, on
+the easier synthetic designs the seeded partitions already reach the best fitness once
+the local search has refined them, so there the evolutionary search itself adds little.
+Fourth, scaling is bounded by the $O(n^2)$ correlation matrix rather than by the search,
 so genome-wide application still benefits from pre-filtering. Natural extensions
 include shrinkage-regularized within-module covariance, correlation-aware
 crossover operators, and sketched or approximate correlation for very large $n$.
@@ -1230,114 +1406,42 @@ crossover operators, and sketched or approximate correlation for very large $n$.
 Methodologically, \tool{} sits in the tradition of GA-based and multi-objective
 clustering~\cite{Maulik2000,Handl2007} but is distinguished by a co-expression
 objective with an explicit likelihood, a memetic optimizer that measurably
-outperforms the greedy clustering such pipelines rely on, and---unusually---a
+outperforms the greedy clustering such pipelines rely on, and, unusually, a
 characterization of the conditions under which its own objective should not be
 used. We note that multi-objective search is not a remedy for the
-misspecification we identify: a Pareto front between two objectives helps only
-when at least one of them ranks the truth highly, and graph modularity, the natural second objective, is itself misspecified on the same processes: evaluated at the planted partition it ranks the truth above the partitions \tool{} and Leiden return in only \DiagModTruthTopMultiFac{} multi-factor and \DiagModTruthTopHub{} hub-and-spoke datasets, against \DiagModTruthTopOneFac{} on the one-factor design (Newman modularity on the soft-thresholded graph, which is not the exact objective Leiden optimizes). Search strategy cannot repair a wrongly located optimum. As a
+failures we identify: a Pareto front between two objectives helps only
+when at least one of them ranks the truth highly, and graph modularity, the natural second objective, does no better on the same processes: evaluated at the planted partition it ranks the truth above the partitions \tool{} and Leiden return in only \DiagModTruthTopMultiFac{} multi-factor and \DiagModTruthTopHub{} hub-and-spoke datasets, against \DiagModTruthTopOneFac{} on the one-factor design (Newman modularity on the soft-thresholded graph, which is not the exact objective Leiden optimizes). A better search cannot help when the optimum itself lies elsewhere. As a
 practical complement, the built-in dimensionality-reduction tools (PCA and
 correlation MDS, with optional t-SNE and UMAP) let users inspect and communicate
-the recovered structure, with the correlation-MDS embedding particularly
-informative because it projects elements into the same distance space the
-objective operates in.
+the recovered structure.
 
 \section*{Conclusion}
 We introduced \tool{}, a dependency-light Python tool that detects co-expression
 modules by maximizing the likelihood of an explicit block-diagonal Gaussian model
 with a memetic genetic algorithm. Recognizing the field's usual
 absolute-correlation criterion as the constrained member of a factor-model family
-puts the modelling assumptions on the table, where they can be tested rather than
-inherited. Tested, they largely hold: on the Saelens benchmark of real expression
-compendia with curated modules, the constrained criterion attains the best mean
-recovery of any method over \SaelensNDatasets{} datasets in three organisms,
-beating Leiden and agglomerative clustering on every one and matching WGCNA; on
-replicated synthetic designs it leads every contemporary detector at moderate
-noise; and it isolates genes belonging to no module far better than anything else
-we tested.
+puts the modeling assumptions on the table, where they can be tested rather than
+inherited. On replicated synthetic designs the constrained criterion leads every
+contemporary detector at moderate noise, by a small margin over tuned WGCNA, and it
+separates genes that belong to no module without the tuning WGCNA needs to come close. On
+real expression compendia with curated modules it scores above Leiden and
+average-linkage clustering on all \SaelensNDatasets{} datasets and performs like WGCNA at
+default settings. Its lead over Leiden is smaller once every method returns the same number
+of modules, WGCNA tuned against the curated modules does better on every dataset, and on the two human
+compendia \tool{} scores at or close to chance level.
 
-Making the model explicit also let us find where it breaks. We identify two
-structural regimes in which the constrained objective is misspecified,
-demonstrate that its optimizer there returns partitions scoring above the ground
-truth, a diagnostic that separates a wrong model from a failed search, and that
-applies to any model-based clustering method, and show that freeing the loadings
-turns both failures into leads on those processes. We then report that this
-repair does not transfer to real data, that the criterion which selects the
-factor rank cannot select the number of modules, and that our advantage over
-WGCNA on real compendia is not statistically distinguishable. We suggest that
+Making the model explicit also let us find where it breaks. In two structural
+regimes, modules driven by several signals and modules with hub genes, the constrained
+objective recovers the modules poorly at 50 samples. The search is not the cause, the loss
+shrinks with more samples, and freeing the loadings
+improves recovery on both without fully restoring it. We then report that this
+improvement does not transfer to real data, that neither penalized criterion reliably
+selects the number of modules, and that on real compendia \tool{} has no demonstrated
+advantage over WGCNA. We suggest that
 reporting where a method's objective ceases to be appropriate, and where an
 improvement fails to generalize, is more useful to practitioners than a benchmark
 in which it always wins. The software, documentation, and full reproduction
 scripts are openly available.
 
-\section*{Appendices}
-
-\paragraph*{Appendix A.}
-\namedlabel{AppendixA}{Appendix A}
-\textbf{Derivation of the correlation objective from the one-factor block model.}
-
-\emph{Model.} Each of the $d$ samples (columns of $\mathbf{X}$) is an
-independent draw $\mathbf{x}\sim N(\mathbf{0},\Sigma)$ over the $n$
-row-standardized genes, with $\Sigma$ block-diagonal by the partition. Within a
-module $s$ of size $n_s$, the equal-magnitude one-factor structure
-$x_g=\sigma_g f_s+\varepsilon_g$, $\sigma_g\in\{\pm\lambda_s\}$, induces a
-correlation matrix that, after absorbing the loading signs by a diagonal
-$\pm1$ similarity (which changes neither eigenvalues nor determinant), is the
-equicorrelation (compound-symmetry) matrix
-$\Sigma_{\mathrm{CS}}(\rho_s)=(1-\rho_s)I+\rho_s\,\mathbf{1}\mathbf{1}^{\!\top}$
-with $\rho_s=\lambda_s^2$. Its eigenvalues are $1+(n_s-1)\rho_s$ once and
-$1-\rho_s$ with multiplicity $n_s-1$, so
-$\log\det\Sigma_{\mathrm{CS}}(\rho_s)=\log[1+(n_s-1)\rho_s]+(n_s-1)\log(1-\rho_s)$.
-
-\emph{Profile likelihood.} For $d$ i.i.d. samples with sample correlation
-$\mathbf{S}_s$ the per-module Gaussian log-likelihood is
-$\ell_s(\rho)=-\tfrac{d}{2}\big[\log\det\Sigma_{\mathrm{CS}}(\rho)+\operatorname{tr}(\Sigma_{\mathrm{CS}}(\rho)^{-1}\mathbf{S}_s)+n_s\log 2\pi\big]$.
-Writing $P=\mathbf{u}^{\!\top}\mathbf{S}_s\mathbf{u}$ for the variance along the
-aligned direction $\mathbf{u}=\mathbf{s}/\sqrt{n_s}$ (sign vector $\mathbf{s}$),
-the two distinct eigenvalues of $\Sigma_{\mathrm{CS}}$ are matched at their ML
-values $\widehat{1+(n_s-1)\rho}=P$ and $\widehat{1-\rho}=(n_s-P)/(n_s-1)$,
-giving $\hat\rho_s=(P-1)/(n_s-1)$. With sign alignment
-$P=1+(n_s-1)\bar r_s$ where $\bar r_s$ is the mean off-diagonal $\lvert R\rvert$,
-hence $\hat\rho_s=\bar r_s=(C_s-n_s)/(n_s^2-n_s)$ (Eq~\eqref{eq:cs}). At the ML
-estimate the trace term collapses, $\operatorname{tr}(\Sigma_{\mathrm{CS}}(\hat\rho_s)^{-1}\mathbf{S}_s)=n_s$,
-so
-$\ell_s=-\tfrac{d}{2}\log\det\Sigma_{\mathrm{CS}}(\hat\rho_s)-\tfrac{d}{2}n_s(1+\log 2\pi)$.
-
-\emph{Objective.} Summing over modules, the second term is
-$-\tfrac{d}{2}(1+\log 2\pi)\sum_s n_s$, a constant (total genes fixed). The
-partition-dependent part is
-$-\tfrac{d}{2}\sum_s\log\det\Sigma_{\mathrm{CS}}(\hat\rho_s)=d\,\mathcal{L}(\boldsymbol{\ell})$,
-which is exactly $d$ times Eq~\eqref{eq:loglik} after substituting
-$\hat\rho_s=(C_s-n_s)/(n_s^2-n_s)$ into the eigenvalue expression. The project's
-objective is therefore the maximum log-likelihood of the model up to an additive
-constant and the factor $d$, and the per-module summand diverges to $+\infty$ as
-$C_s\to n_s^2$ ($\rho_s\to1$, a perfectly correlated module); we cap this at a
-large finite value to keep the optimizer well-behaved.
-
-\emph{Model selection.} The $K$-module model has $K$ free coherence parameters
-over $d$ samples, giving $\mathrm{BIC}=-2d\mathcal{L}+K\log d$ and
-$\mathrm{AIC}=-2d\mathcal{L}+2K$ (Eq~\eqref{eq:loglikic}). Because the likelihood
-carries the factor $d$ and the penalty does not, the criteria license more
-modules as the number of samples grows, as required.
-
-\emph{Rank selection for the factor block model.} The factor model of
-Eq~\eqref{eq:factorblock} has $p_m = n_m q - q(q-1)/2 + 1$ free parameters per
-module, so $\mathrm{BIC}=-2d\mathcal{L}^{\text{factor}}+\log(d)\sum_m p_m$ and
-$\mathrm{AIC}=-2d\mathcal{L}^{\text{factor}}+2\sum_m p_m$. Because the parameter
-count depends on $q$, these are comparable across ranks and can be used to select
-$q$. Evaluated at the planted partition, BIC recovers the generating rank on every
-process we tested ($q=1$ for one-factor and hub designs, $q=3$ for the
-three-factor design), whereas AIC selects one rank too many on the three-factor
-design; we therefore recommend BIC. In practice the rank is selected by running
-the optimizer once per candidate rank and keeping the lowest-BIC fit, which
-attained the same recovery as the best rank chosen with knowledge of the truth on
-every process.
-
-\paragraph*{Appendix B.}
-\namedlabel{AppendixB}{Appendix B}
-\textbf{Reproduction package.} For convenience, a compressed version of the repository is shared as a companion to the paper (although it is also available through GitHub and Zenodo). It contains the source code, one script per analysis in \texttt{paper/experiments/} (listed in that directory's README), and the generated results tables and figures.
-
-\section*{Data and Software Availability}
-All source code for the \tool{} package, along with the reproduction scripts to generate the results and figures presented in this manuscript, is publicly available under an open-source license on GitHub at \url{https://github.com/luismadrigal98/GCM-MRK}. The version of the code accompanying this manuscript is archived on Zenodo (DOI: 10.5281/zenodo.22848121); DOI 10.5281/zenodo.21361264 covers all archived versions and resolves to the most recent one. The breast-cancer RNA-seq dataset (GSE183947) analyzed in this study is publicly available from the NCBI Gene Expression Omnibus (GEO). The expression compendia and curated module definitions of the Saelens et al.\ benchmark are available from Zenodo (DOI: 10.5281/zenodo.5532578); the scripts in \texttt{paper/experiments/} document how they were subset and scored.
-
 \section*{Acknowledgments}
-We thank the Simulation in Python class at the University of Kansas, where this project of evolving solutions with evolutionary algorithms began. Claude Opus 5 (Anthropic) was also used for language editing; its full role in this work, including software refactoring and documentation, is described under ``Use of generative AI tools'' in Materials and methods. The authors take full responsibility for the content of the manuscript.
+We thank the Simulation in Python class at the University of Kansas, where this project of evolving solutions with evolutionary algorithms began. The use of generative AI is described in Materials and methods.

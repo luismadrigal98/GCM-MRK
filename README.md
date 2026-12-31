@@ -70,7 +70,7 @@ or that modules are driven by *several* factors.
 |---|---|
 | general use; cluster count unknown | `loglik_aic` (or `loglik_bic`) |
 | unequal member strengths or several regulators, count known | `cluster_factor_auto(..., g_max=K)` |
-| as above, count unknown | two-stage: `loglik_aic` picks K, then `cluster_factor_auto(g_max=K)` |
+| as above, count unknown | two-stage: `loglik_aic` picks K, then `cluster_factor_auto(g_max=K)` (tested on synthetic data only; it did worse than `loglik_aic` alone on six real compendia) |
 | large inputs | `loglik` / `loglik_aic` |
 
 The rank matters, and setting it too high is worse than leaving it at 1, so let
@@ -231,7 +231,7 @@ fig.savefig("clusters_grid.pdf")
    This is the step that lets the optimizer beat the hierarchical clustering it is
    seeded from — agglomerative clustering can never separate two genes once
    merged. Disable with `local_search=False` (Python API).
-5. **Repair** — after every operator, partitions are relabelled to consecutive
+5. **Repair** — after every operator, partitions are relabeled to consecutive
    integers and constrained to have between 2 and `g_max` clusters so the
    validity metrics stay well-defined.
 
@@ -250,9 +250,11 @@ over-segments. Two ways to get the right number of clusters:
 - **Optimize a penalized correlation criterion** (recommended) — use
   `--targets loglik_aic` (or `loglik_bic`) as a single objective with a loose
   `--g-max`. These add a cluster-count penalty to `loglik` *within correlation
-  space*, so the search both fits and selects the number of modules. `loglik_aic`
-  recovers the true module count on the synthetic data; `loglik_bic` is more
-  conservative and favours fewer, stronger modules when separation is weak.
+  space*, so the search both fits and selects the number of modules. Set
+  `--g-max` deliberately: `loglik_aic` returns one or two modules too many on the
+  synthetic data, and on real expression compendia it used nearly every module
+  `--g-max` allowed. `loglik_bic` is more conservative and favors fewer, stronger
+  modules when separation is weak.
 - **Constrain `--g-max`** to the number of clusters you expect (or scan a few
   values and pick the one minimizing `loglik_aic`/`loglik_bic`).
 - **Add a parsimony objective** — combine `loglik` with `bic` or `aic` under

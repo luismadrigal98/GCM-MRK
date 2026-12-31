@@ -16,7 +16,7 @@ import numpy as np
 from scipy.cluster.hierarchy import fcluster, linkage
 from scipy.spatial.distance import squareform
 
-__all__ = ["kmeans", "kmeans_seeds", "correlation_seeds"]
+__all__ = ["kmeans", "kmeans_seeds", "compute_tom", "correlation_seeds", "coverage_pruned_seeds"]
 
 
 def kmeans(X: np.ndarray, k: int, rng: np.random.Generator,
@@ -57,8 +57,16 @@ def kmeans(X: np.ndarray, k: int, rng: np.random.Generator,
 
 
 def _sqdist(X: np.ndarray, centroids: np.ndarray) -> np.ndarray:
-    """Squared Euclidean distances between rows of X and each centroid."""
-    return np.sum((X[:, None, :] - centroids[None, :, :]) ** 2, axis=2)
+    """Squared Euclidean distances between rows of X and each centroid.
+
+    Uses the BLAS identity ``||x||^2 + ||c||^2 - 2 x.c`` instead of allocating
+    an ``(n, k, d)`` intermediate tensor, avoiding gigabyte allocations when
+    ``d`` contains thousands of expression samples.
+    """
+    x2 = np.einsum("ij,ij->i", X, X)
+    c2 = np.einsum("ij,ij->i", centroids, centroids)
+    d2 = x2[:, None] + c2[None, :] - 2.0 * (X @ centroids.T)
+    return np.maximum(d2, 0.0)
 
 
 def _kpp_init(X: np.ndarray, k: int, rng: np.random.Generator) -> np.ndarray:
@@ -92,7 +100,29 @@ def kmeans_seeds(X: np.ndarray, g_max: int, rng: np.random.Generator,
     return seeds
 
 
-def correlation_seeds(cor: np.ndarray, g_max: int) -> list:
+def compute_tom(abscor: np.ndarray, power: int = 6) -> np.ndarray:
+    """Unsigned Zhang-Horvath Topological Overlap Matrix (zero diagonal).
+
+    Computes ``W = |R|^power`` with zero diagonal and returns the shared-neighbor
+    topological overlap matrix ``TOM in [0, 1]`` via a single BLAS matrix
+    multiply ``W @ W``.
+    """
+    A = np.asarray(abscor, dtype=float)
+    W = np.power(np.clip(A, 0.0, 1.0), power)
+    np.fill_diagonal(W, 0.0)
+    k = W.sum(axis=1)
+    L = W @ W
+    denom = np.minimum(k[:, None], k[None, :]) + 1.0 - W
+    with np.errstate(divide="ignore", invalid="ignore"):
+        tom = np.where(denom > 0.0, (L + W) / denom, 0.0)
+    tom = 0.5 * (tom + tom.T)
+    np.fill_diagonal(tom, 0.0)
+    return np.clip(tom, 0.0, 1.0)
+
+
+def correlation_seeds(cor: np.ndarray, g_max: int,
+                      include_tom: bool = False,
+                      include_weighted: bool = False) -> list:
     """Seed partitions from hierarchical clustering of the correlation matrix.
 
     For a correlation-based objective, Euclidean k-means is a poor seeder:
@@ -103,22 +133,66 @@ def correlation_seeds(cor: np.ndarray, g_max: int) -> list:
     clustering strategy -- which produces seeds that already respect the
     correlation structure the GA is asked to optimize.
 
-    Two linkage methods (average and complete) are used for diversity; for each,
-    one partition per ``k`` in ``2..g_max`` is returned as a 1-based label
-    vector.
+    By default two linkage methods (average and complete) are used for
+    diversity across ``k`` in ``2..g_max``.  When ``include_tom`` is true,
+    agglomerative cuts of the topological overlap dissimilarity ``1 - TOM`` are
+    also appended.
     """
     cor = np.asarray(cor, dtype=float)
     n = cor.shape[0]
     if n < 2:
         return [np.ones(n, dtype=int)]
-    dist = 1.0 - np.abs(cor)
-    np.fill_diagonal(dist, 0.0)
-    dist = np.clip((dist + dist.T) / 2.0, 0.0, None)  # symmetric, non-negative
-    condensed = squareform(dist, checks=False)
+    abscor = np.abs(cor)
+    matrices = [abscor]
+    if include_tom and n >= 4:
+        matrices.append(compute_tom(abscor, power=6))
 
+    methods = ("average", "complete", "weighted") if include_weighted else ("average", "complete")
+    max_k = min(max(2, g_max), n)
     seeds = []
-    for method in ("average", "complete"):
-        Z = linkage(condensed, method=method)
-        for k in range(2, max(2, g_max) + 1):
-            seeds.append(fcluster(Z, t=k, criterion="maxclust").astype(int))
+    for sim in matrices:
+        dist = 1.0 - np.clip(sim, 0.0, 1.0)
+        np.fill_diagonal(dist, 0.0)
+        dist = np.clip((dist + dist.T) / 2.0, 0.0, None)
+        condensed = squareform(dist, checks=False)
+        for method in methods:
+            Z = linkage(condensed, method=method)
+            for k in range(2, max_k + 1):
+                seeds.append(fcluster(Z, t=k, criterion="maxclust").astype(int))
     return seeds
+
+
+def coverage_pruned_seeds(abscor: np.ndarray, base_seeds: list,
+                          keep_fractions=(0.2, 0.4, 0.6, 0.8)) -> list:
+    """Create partial-coverage seed partitions by pruning low-affinity members.
+
+    Used when ``all_in_clusters=False`` so multi-objective and background-aware
+    searches start with candidates spanning the full coverage spectrum.
+    """
+    if not base_seeds:
+        return []
+    A = np.asarray(abscor, dtype=float).copy()
+    np.fill_diagonal(A, 1.0)
+    n = A.shape[0]
+    picks = sorted(set([
+        len(base_seeds) // 4,
+        len(base_seeds) // 2,
+        (3 * len(base_seeds)) // 4,
+        len(base_seeds) - 1,
+    ]))
+    out = []
+    for bi in picks:
+        if 0 <= bi < len(base_seeds):
+            base = np.asarray(base_seeds[bi], dtype=int)
+            aff = np.zeros(n, dtype=float)
+            for c in np.unique(base):
+                if c <= 0:
+                    continue
+                idx = np.where(base == c)[0]
+                if idx.size > 1:
+                    aff[idx] = (A[np.ix_(idx, idx)].sum(axis=1) - 1.0) / float(idx.size - 1)
+            for frac in keep_fractions:
+                thr = float(np.quantile(aff, 1.0 - frac))
+                pruned = np.where(aff >= thr, base, 0).astype(int)
+                out.append(pruned)
+    return out

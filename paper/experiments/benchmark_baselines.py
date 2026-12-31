@@ -8,7 +8,7 @@ runs the smaller comparison against agglomerative clustering and k-means alone.
 
 Fairness protocol
 -----------------
-Every method is given the most favourable setting we can construct:
+Every method is given the most favorable setting we can construct:
 
 * Methods that accept a cluster count (k-means, spectral, hierarchical) are
   handed the true ``k``.
@@ -44,6 +44,7 @@ import argparse
 import json
 import sys
 import time
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -222,13 +223,18 @@ def exp_model_selection(n_seeds, noise=1.5, g_max=10):
     return rows
 
 
-def exp_noise_genes(n_seeds, noise=1.0, noise_genes=40):
-    """Modules embedded among unstructured genes, loose g_max."""
-    names = ["memetic", "hier_avg", "hier_comp", "leiden_free", "wgcna_default"]
+def exp_noise_genes(seeds, noise=1.0, noise_genes=40):
+    """Modules embedded among unstructured genes, loose g_max.
+
+    Every method chooses its own module count.  WGCNA is also scored at the best
+    setting of its grid, chosen against the truth, as in the noise sweep.
+    """
+    names = ["memetic", "hier_avg", "hier_comp", "leiden_free", "wgcna_default",
+             "wgcna_oracle"]
     out = {m: [] for m in names}
     g_max = K_TRUE + 4
 
-    datasets = [make_data(noise, s, noise_genes=noise_genes) for s in range(n_seeds)]
+    datasets = [make_data(noise, s, noise_genes=noise_genes) for s in seeds]
     wg = B.wgcna_batch([X for X, _ in datasets])
 
     for i, (X, t) in enumerate(datasets):
@@ -240,7 +246,48 @@ def exp_noise_genes(n_seeds, noise=1.0, noise_genes=40):
         out["hier_comp"].append(ARI(t, hierarchical_select(cor, N_SAMPLES, g_max, "complete")))
         out["leiden_free"].append(ARI(t, B.leiden(cor, Xn, None, np.random.default_rng(0))))
         out["wgcna_default"].append(ARI(t, B.wgcna_default(wg[i])))
+        out["wgcna_oracle"].append(ARI(t, B.wgcna_oracle(wg[i], t, ARI)[0]))
     return out
+
+
+def noise_genes_loose(seed, noise=1.0, noise_genes=40, g_max=20):
+    """GCM alone on the same design with a bound far above the truth."""
+    X, t = make_data(noise, seed, noise_genes=noise_genes)
+    lab = cluster(X, targets=["loglik_aic"], g_max=g_max, **GA).labels
+    return float(ARI(t, lab)), len(set(int(x) for x in lab) - {0})
+
+
+def add_noise_genes_loose() -> None:
+    path = RESULTS / "baselines.json"
+    data = json.loads(path.read_text())
+    with ProcessPoolExecutor(max_workers=6) as ex:
+        r = list(ex.map(noise_genes_loose, range(data["meta"]["n_seeds"])))
+    data["noise_genes_loose"] = {"g_max": 20, "ari": [a for a, _ in r],
+                                 "k": [k for _, k in r]}
+    path.write_text(json.dumps(data, indent=1))
+    write_latex(data)
+    print(f"g_max=20: ARI={np.mean([a for a, _ in r]):.3f} k={np.mean([k for _, k in r]):.1f}")
+
+
+def update_noise_genes() -> None:
+    """Rerun only the unstructured-gene experiment and merge it into the results.
+
+    Every score already on file must be reproduced exactly before it is replaced.
+    """
+    path = RESULTS / "baselines.json"
+    data = json.loads(path.read_text())
+    seeds = list(range(data["meta"]["n_seeds"]))
+    chunks = [seeds[i:i + 5] for i in range(0, len(seeds), 5)]
+    with ProcessPoolExecutor(max_workers=6) as ex:
+        parts = list(ex.map(exp_noise_genes, chunks))
+    new = {m: [v for p in parts for v in p[m]] for m in parts[0]}
+    for m, old in data["noise_genes"].items():
+        assert np.allclose(old, new[m], atol=1e-12), f"{m} was not reproduced"
+    data["noise_genes"] = new
+    path.write_text(json.dumps(data, indent=1))
+    write_latex(data)
+    for m, v in new.items():
+        print(f"  {m:16s} ARI={np.mean(v):.3f}({np.std(v):.3f})")
 
 
 # --------------------------------------------------------------------------- #
@@ -299,6 +346,26 @@ def write_latex(data):
     ng = data["noise_genes"]
     M += _mac("NoiseGeneLeidenARI", f"{ms(ng['leiden_free'])[0]:.2f}")
     M += _mac("NoiseGeneWgcnaARI", f"{ms(ng['wgcna_default'])[0]:.2f}")
+    M += _mac("NoiseGeneWgcnaOraARI", f"{ms(ng['wgcna_oracle'])[0]:.2f}")
+    # why WGCNA's defaults fail in the sweep: its power rule against the tuned power
+    cfg = data["wgcna_config"]["1.5"]
+    M += _mac("WgcnaAutoPowerMed", f"{np.median([c['auto_power'] for c in cfg]):.0f}")
+    M += _mac("WgcnaTunedPowerMax", max(c["power"] for c in cfg))
+    k1 = msel["wgcna_default"]["k"]
+    M += _mac("WgcnaDefOneGroup", f"{sum(k == 1 for k in k1)} of {len(k1)}")
+    M += _mac("WgcnaDefEasyARI", f"{cell('wgcna_default', 0.7)[0]:.2f}")
+    within = []
+    for s in range(data["meta"]["n_seeds"]):
+        X, t = make_data(1.5, s)
+        r = np.abs(pearson_correlation(normalize_data(X, by_sample=True), rowvar=True))
+        iu = np.triu_indices(len(t), 1)
+        within.append(r[iu][(t[:, None] == t[None, :])[iu]].mean())
+    M += _mac("SweepWithinR", f"{np.mean(within):.2f}")
+    if "noise_genes_loose" in data:
+        loose = data["noise_genes_loose"]
+        M += _mac("NoiseGeneLooseARI", f"{np.mean(loose['ari']):.2f}")
+        M += _mac("NoiseGeneLooseK", f"{np.mean(loose['k']):.1f}")
+        M += _mac("NoiseGeneLooseBound", loose["g_max"])
     for m, nm in [("leiden_free", "LeidenSel"), ("wgcna_default", "WgcnaSel")]:
         M += _mac(f"{nm}K", f"{ms(msel[m]['k'])[0]:.1f}")
         M += _mac(f"{nm}ARI", f"{ms(msel[m]['ari'])[0]:.2f}")
@@ -349,7 +416,17 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true",
                     help="3 seeds and 2 noise levels, for a smoke run")
+    ap.add_argument("--noise-genes", action="store_true",
+                    help="rerun only the unstructured-gene experiment")
+    ap.add_argument("--noise-genes-loose", action="store_true",
+                    help="add GCM with a bound of 20 on the unstructured-gene design")
     args = ap.parse_args()
+    if args.noise_genes_loose:
+        add_noise_genes_loose()
+        return
+    if args.noise_genes:
+        update_noise_genes()
+        return
 
     n_seeds = 3 if args.quick else N_SEEDS
     noise_levels = [1.0, 1.5] if args.quick else NOISE_LEVELS
@@ -361,7 +438,7 @@ def main():
     print("Model selection (unknown k)", flush=True)
     modelsel = exp_model_selection(n_seeds)
     print("Noise-gene robustness", flush=True)
-    noisegene = exp_noise_genes(n_seeds)
+    noisegene = exp_noise_genes(range(n_seeds))
 
     print("\n=== Noise sweep (known k), ARI mean(sd) ===")
     for m in ORDER:

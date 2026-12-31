@@ -19,7 +19,7 @@ Methods
     Modularity maximization on the weighted co-expression graph.  Neither takes
     a cluster count, so for the known-:math:`k` comparison we bisect the
     resolution parameter until the method returns :math:`k` communities --- the
-    most favourable setting we can give them.
+    most favorable setting we can give them.
 ``mcl``
     Markov clustering; granularity bisected on the inflation parameter in the
     same way.
@@ -103,7 +103,7 @@ def _n_clusters(labels) -> int:
 def _bisect_parameter(fit, k_target, lo, hi, iters=_BISECT_ITERS):
     """Find a parameter in ``[lo, hi]`` for which ``fit`` yields ``k_target``
     clusters, searching in log space.  ``fit`` must be monotone increasing in
-    cluster count.  Returns the labelling whose count is closest to the target.
+    cluster count.  Returns the labeling whose count is closest to the target.
 
     Used to give the resolution-based methods the true ``k``, which is the most
     generous setting available to them.
@@ -348,7 +348,7 @@ def wgcna_batch(datasets, powers=WGCNA_POWERS, min_sizes=WGCNA_MIN_SIZES):
 
 
 def wgcna_default(entry):
-    """The labelling WGCNA produces at its own recommended power, minModuleSize 10.
+    """The labeling WGCNA produces at its own recommended power, minModuleSize 10.
 
     This is what a practitioner following the standard tutorial would get.
     """
@@ -359,7 +359,7 @@ def wgcna_default(entry):
 
 
 def wgcna_oracle(entry, truth, score):
-    """The best labelling WGCNA achieves over the whole tuning grid.
+    """The best labeling WGCNA achieves over the whole tuning grid.
 
     Selecting the configuration by its score *against ground truth* gives WGCNA
     an oracle advantage no real user has.  We report it so that any margin over

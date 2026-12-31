@@ -13,6 +13,10 @@
 }
 \makeatother
 
+% A passage only the authors can settle.  It prints highlighted, and
+% make_submission_plosone.py reports the bundle as not ready while any remain.
+\providecommand{\confirm}[1]{\begingroup\color{red}[AUTHORS TO CONFIRM: #1]\endgroup}
+
 % Figure inclusion.  Every figure is drawn at \textwidth by the scripts (see
 % experiments/plotstyle.py), so including it at \linewidth reproduces it 1:1
 % and its labels appear at the point size the script set.  Scaling a figure
@@ -154,6 +158,102 @@
 % Saelens timing and range macros.
 \providecommand{\SaelensLoglikSecMin}{28}\providecommand{\SaelensLoglikSecMax}{165}
 \providecommand{\SaelensFactorSecMin}{1836}\providecommand{\SaelensFactorSecMax}{4064}
+\providecommand{\SaelensSamplesMin}{536}\providecommand{\SaelensSamplesMax}{8555}
 \providecommand{\SaelensCostRatioMin}{20}\providecommand{\SaelensCostRatioMax}{110}
 \providecommand{\SaelensFMin}{0.01}\providecommand{\SaelensFMax}{0.31}
 \providecommand{\ScaleExponentFrom}{1000}
+
+% Paired tests quoted in the text (paper_statistics.py).
+\InputIfFileExists{results/paper_statistics_macros.tex}{}{}
+\providecommand{\StatHardMaxHolm}{<0.001}
+\providecommand{\StatHardWgcnaDiff}{0.03}
+\providecommand{\StatHardWgcnaP}{<0.001}
+\providecommand{\StatHardHierDiff}{0.14}
+\providecommand{\StatHardFactorP}{=0.078}
+\providecommand{\StatExtWgcnaDiff}{-0.11}
+\providecommand{\StatExtWgcnaP}{<0.001}
+\providecommand{\StatExtFactorWgcnaDiff}{0.08}
+\providecommand{\StatExtFactorWgcnaP}{<0.0001}
+\providecommand{\StatAblHardDiff}{0.065}
+\providecommand{\StatAblHardP}{<0.001}
+\providecommand{\StatAblExtP}{=0.20}
+\providecommand{\StatSelDevGcm}{1.73}
+\providecommand{\StatSelDevLeiden}{0.27}
+\providecommand{\StatSelDevP}{<0.0001}
+\providecommand{\StatSelAriP}{=0.38}
+\providecommand{\NoiseGeneHierCompARI}{0.71}
+\providecommand{\StatNoiseGeneMaxHolm}{=0.001}\providecommand{\StatNoiseGeneOraDiff}{0.05}\providecommand{\NoiseGeneWgcnaOraARI}{0.91}
+\providecommand{\StatMisOneFacP}{=0.007}
+\providecommand{\StatMisOneFacFactorP}{=0.006}
+\providecommand{\StatMisMultiFacP}{<0.0001}
+\providecommand{\StatMisMultiFacFactorP}{=0.083}
+\providecommand{\StatMisHubP}{<0.0001}
+\providecommand{\StatMisHubFactorP}{=0.003}
+\providecommand{\StatMisOverlapP}{=0.43}
+\providecommand{\StatMisOverlapFactorP}{=0.14}
+\providecommand{\StatMisCountsP}{=0.053}
+\providecommand{\StatMisCountsFactorP}{=0.004}
+\providecommand{\StatMisNetworkP}{=0.35}
+\providecommand{\StatMisNetworkFactorP}{=0.005}
+
+% Module count held fixed on the curated benchmark (saelens_matched_k.py).
+\InputIfFileExists{results/saelens_matched_k_macros.tex}{}{}
+\providecommand{\MatchTcgaWgcna}{0.030}
+\providecommand{\MatchTcgaP}{0.295}
+\providecommand{\MatchGtexWgcna}{0.063}
+\providecommand{\MatchGtexP}{0.044}
+\providecommand{\MatchPDraws}{2000}
+\providecommand{\MatchOtherPMax}{0.0005}
+\providecommand{\MatchAicKMax}{20}
+\providecommand{\MatchAicKMin}{19}
+\providecommand{\MatchGMax}{20}
+\providecommand{\MatchGcmBestKScore}{0.149}
+\providecommand{\MatchGtexChance}{0.043}
+\providecommand{\MatchGtexScore}{0.055}
+\providecommand{\MatchHierAllK}{28/30}
+\providecommand{\MatchHierCompAllK}{24/30}
+\providecommand{\MatchLeidenAllK}{25/30}
+\providecommand{\MatchLeidenDiffTwenty}{+0.018}
+\providecommand{\MatchLeidenWinsFive}{1}
+\providecommand{\MatchNPerm}{200}
+\providecommand{\MatchSpectralAllK}{24/30}
+\providecommand{\MatchTcgaChance}{0.028}
+\providecommand{\MatchTcgaScore}{0.029}
+\providecommand{\MatchWgcnaOraAhead}{6/6}
+\providecommand{\MatchWgcnaOraOverBestK}{6/6}
+\providecommand{\MatchWgcnaOraScore}{0.170}
+\providecommand{\MatchWgcnaSettings}{21}
+
+% Recovery as samples accumulate (misspecification_samples.py).
+\InputIfFileExists{results/misspecification_samples_macros.tex}{}{}
+\providecommand{\MoreSeeds}{10}
+\providecommand{\MoreFits}{90}
+\providecommand{\MoreOneFacFewARI}{0.94}
+\providecommand{\MoreOneFacFewOver}{9/10}
+\providecommand{\MoreOneFacMidARI}{1.00}
+\providecommand{\MoreOneFacMidOver}{0/10}
+\providecommand{\MoreOneFacManyARI}{1.00}
+\providecommand{\MoreOneFacManyOver}{0/10}
+\providecommand{\MoreMultiFewARI}{0.30}
+\providecommand{\MoreMultiFewOver}{10/10}
+\providecommand{\MoreMultiMidARI}{0.65}
+\providecommand{\MoreMultiMidOver}{10/10}
+\providecommand{\MoreMultiManyARI}{0.92}
+\providecommand{\MoreMultiManyOver}{5/10}
+\providecommand{\MoreHubFewARI}{0.30}
+\providecommand{\MoreHubFewOver}{10/10}
+\providecommand{\MoreHubMidARI}{0.96}
+\providecommand{\MoreHubMidOver}{9/10}
+\providecommand{\MoreHubManyARI}{1.00}
+\providecommand{\MoreHubManyOver}{0/10}
+
+% WGCNA defaults, unstructured genes with a loose bound, smallest ARI in the scaling runs.
+\providecommand{\WgcnaAutoPowerMed}{6}
+\providecommand{\WgcnaTunedPowerMax}{4}
+\providecommand{\WgcnaDefOneGroup}{18 of 30}
+\providecommand{\WgcnaDefEasyARI}{0.82}
+\providecommand{\SweepWithinR}{0.30}
+\providecommand{\NoiseGeneLooseARI}{0.95}
+\providecommand{\NoiseGeneLooseK}{6.7}
+\providecommand{\NoiseGeneLooseBound}{20}
+\providecommand{\ScaleMinARI}{0.996}
